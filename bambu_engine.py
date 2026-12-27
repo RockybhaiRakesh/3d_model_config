@@ -245,6 +245,13 @@ def evaluate_printability(
             "message": "Top section narrows sharply (crown / head / spire). Slow cooling, Slope Z-hop, and Avoid Crossing Walls are auto-enabled to prevent snapping.",
         })
 
+    if meta.get("has_paint_color", False):
+        warnings.append({
+            "level": "info",
+            "title": "Paint / Multi-Part 3MF Preserved",
+            "message": "Detected painted regions inside this 3MF. Original geometry, assemblies & paint data are copied untouched while applying Bambu A1 settings.",
+        })
+
     if meta.get("is_volume_estimated", False) and not meta.get("has_overhang_data", False):
         warnings.append({
             "level": "info",

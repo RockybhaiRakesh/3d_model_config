@@ -158,6 +158,59 @@ def generate_bambu_3mf(input_file_path, output_3mf_path, mode="crystal", scale_f
     """
     Handles scaling, centering, and official Bambu A1 project packaging for STL, 3MF, etc.
     """
+    is_3mf = input_file_path.lower().endswith(".3mf")
+    if is_3mf:
+        # Universal non-destructive 3MF path: preserves multi-part assemblies,
+        # shared component .model files, paint_color/paint_supports & thumbnails!
+        import web_app as _wa
+        meta = _wa.analyze_3mf_streaming(input_file_path)
+        cfg, summary = build_bambu_config(
+            meta["height"] * scale_factor,
+            mode=mode,
+            filament=filament,
+            nozzle=nozzle,
+            support_mode="auto",
+            ironing_mode=ironing_mode,
+            meta=meta,
+            scale_factor=scale_factor,
+        )
+        _wa._optimize_3mf_streaming_to_3mf(
+            input_file_path,
+            output_3mf_path,
+            meta,
+            cfg,
+            scale_factor,
+            os.path.basename(input_file_path),
+        )
+        p = summary["printability"]
+        return {
+            "width": meta["width"] * scale_factor,
+            "depth": meta["depth"] * scale_factor,
+            "height": meta["height"] * scale_factor,
+            "volume_cm3": meta["vol_cm3"] * (scale_factor ** 3),
+            "est_weight_g": p["est_weight_g"],
+            "est_cost_rs": p["est_cost_rs"],
+            "est_time_str": p["est_time_str"],
+            "category": f"A1 {nozzle}mm Nozzle ({mode.capitalize()})",
+            "preset_name": summary["preset_name"],
+            "layer_height": summary["layer_height"],
+            "wall_loops": summary["wall_loops"],
+            "infill": summary["infill"],
+            "outer_wall_speed": f"{summary['outer_wall_speed']} mm/s",
+            "wall_generator": summary["wall_generator"].capitalize(),
+            "support_summary": (f"{summary['support_style']} (Z={summary['top_z_distance']}mm, XY={summary['xy_distance']}mm)" if summary["enable_support"] else "Off"),
+            "recommended_nozzle": p["recommended_nozzle"],
+            "nozzle_reason": p["nozzle_reason"],
+            "nozzle_recommendation_level": p["nozzle_recommendation_level"],
+            "needs_brim": p["needs_brim"],
+            "brim_width": p["brim_width"],
+            "overhang_pct_45": p["overhang_pct_45"],
+            "nozzle_temp": summary["nozzle_temp"],
+            "bed_temp": summary["bed_temp"],
+            "ironing_type": summary["ironing_type"],
+            "ironing_flow": summary["ironing_flow"],
+        }
+
     mesh = load_mesh_safe(input_file_path)
 
     if abs(scale_factor - 1.0) > 1e-4:
@@ -167,9 +220,7 @@ def generate_bambu_3mf(input_file_path, output_3mf_path, mode="crystal", scale_f
     active_nozzle = 0.2 if str(nozzle).strip() == "0.2" else 0.4
     active_color = cfg["filament_colour"][0] if isinstance(cfg.get("filament_colour"), list) else "#000000"
 
-    is_3mf = input_file_path.lower().endswith(".3mf")
-
-    if is_3mf and abs(scale_factor - 1.0) <= 1e-4:
+    if False:
         plate_1_data = {
             "bed_type": "textured_plate",
             "filament_colors": [active_color],

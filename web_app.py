@@ -1946,16 +1946,37 @@ def index():
       border-radius: 6px;
     }
 
-    .spinner {
-      width: 34px;
-      height: 34px;
-      border: 2px solid var(--border);
-      border-top-color: var(--text);
-      border-radius: 50%;
+    .loading-gif {
+      width: 96px;
+      height: 96px;
+      object-fit: contain;
+      display: block;
       margin: 0 auto 14px;
-      animation: spin 0.7s linear infinite;
+      border-radius: 12px;
+      pointer-events: none;
     }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .loading-overlay-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 32px 40px;
+      text-align: center;
+      max-width: 340px;
+      width: 100%;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85);
+    }
 
     /* Workspace */
     .workspace { display: flex; flex-direction: column; gap: 18px; }
@@ -2384,7 +2405,7 @@ def index():
         </div>
 
         <div id="upload-loading" class="hidden">
-          <div class="spinner"></div>
+          <img class="loading-gif" src="https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExbHk0ODZuOHZmZHZ0aDVmbGNyYmV0Ynd5d3g4aWM4a2Z0cWdjY2o3ZyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/D101ONNCxxmKrK84Hr/giphy.gif" alt="Loading..." />
           <div class="drop-title" id="loading-status">Analyzing geometry &amp; printability...</div>
           <div class="drop-sub">Streaming vertices, overhang profile, stability ratio &amp; nozzle match</div>
         </div>
@@ -2641,6 +2662,15 @@ def index():
       </div>
     </div>
   </footer>
+
+  <!-- Full-Screen Export Loading Overlay -->
+  <div id="export-overlay" class="loading-overlay hidden">
+    <div class="loading-overlay-card">
+      <img class="loading-gif" src="https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExbHk0ODZuOHZmZHZ0aDVmbGNyYmV0Ynd5d3g4aWM4a2Z0cWdjY2o3ZyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/D101ONNCxxmKrK84Hr/giphy.gif" alt="Packaging..." />
+      <div class="drop-title" id="export-overlay-title">Packaging Bambu Lab A1 3MF...</div>
+      <div class="drop-sub">Applying official A1 profile, supports &amp; ironing</div>
+    </div>
+  </div>
 
   <script>
     let currentTmpPath = "";
@@ -3092,8 +3122,10 @@ def index():
 
     async function downloadOptimized3MF() {
       const btn = document.getElementById('download-btn');
+      const overlay = document.getElementById('export-overlay');
       btn.disabled = true;
       btn.innerText = "Packaging Bambu Lab A1 3MF...";
+      overlay.classList.remove('hidden');
 
       const mode = document.querySelector('input[name="mode"]:checked').value;
       const filament = document.querySelector('input[name="filament"]:checked').value;
@@ -3141,6 +3173,7 @@ def index():
       } catch (err) {
         alert('Error: ' + err.message);
       } finally {
+        overlay.classList.add('hidden');
         btn.disabled = false;
         btn.innerText = "Generate & Download 3MF";
       }

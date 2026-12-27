@@ -15,6 +15,14 @@ import numpy as np
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Depends, Request, Response, BackgroundTasks, status
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from bambu_engine import (
+    BASE_DIR,
+    TEMPLATE_JSON_PATH,
+    get_base_bambu_template,
+    sanitize_hex_color,
+    evaluate_printability,
+    build_bambu_config,
+)
 
 app = FastAPI(title="Bambu A1 Cloud Optimizer SaaS")
 
@@ -26,8 +34,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TEMPLATE_JSON_PATH = os.path.join(BASE_DIR, "bambu_base_template.json")
 ICON_PATH = os.path.join(BASE_DIR, "app_icon.ico")
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "blogo_bambu_uploads")
 os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
@@ -95,16 +101,6 @@ def get_current_user(request: Request):
     return AUTH_USER
 
 
-def get_base_bambu_template():
-    if os.path.exists(TEMPLATE_JSON_PATH):
-        try:
-            with open(TEMPLATE_JSON_PATH, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
-
-
 # ==============================================================================
 # ULTRA-LOW-RAM STREAMING 3D GEOMETRY ENGINE (STL / 3MF / OBJ)
 # Designed to handle 70MB+ STLs and 225MB+ uncompressed 3MFs inside 512MB RAM!
@@ -120,6 +116,48 @@ def is_binary_stl(file_path: str) -> bool:
     return size == 84 + n_tri * 50
 
 
+def _compute_z_profile_metrics(min_xyz, max_xyz, bin_min_x, bin_max_x, bin_min_y, bin_max_y):
+    """Compute base footprint and upper narrow spire ratio from 20-bin streaming Z histogram."""
+    dims = max_xyz - min_xyz
+    w, d = float(dims[0]), float(dims[1])
+    # Base footprint: lowest 2 bins (bottom 10% of height)
+    base_min_x, base_max_x = np.inf, -np.inf
+    base_min_y, base_max_y = np.inf, -np.inf
+    for b in (0, 1):
+        if np.isfinite(bin_min_x[b]):
+            base_min_x = min(base_min_x, float(bin_min_x[b]))
+            base_max_x = max(base_max_x, float(bin_max_x[b]))
+            base_min_y = min(base_min_y, float(bin_min_y[b]))
+            base_max_y = max(base_max_y, float(bin_max_y[b]))
+    if np.isfinite(base_min_x):
+        base_w = max(0.1, base_max_x - base_min_x)
+        base_d = max(0.1, base_max_y - base_min_y)
+    else:
+        base_w, base_d = w * 0.85, d * 0.85
+
+    # Upper narrow ratio: smallest XY span in top 30% (bins 14..18) vs body median span (bins 4..13)
+    body_spans = []
+    for b in range(4, 14):
+        if np.isfinite(bin_min_x[b]):
+            sx = float(bin_max_x[b] - bin_min_x[b])
+            sy = float(bin_max_y[b] - bin_min_y[b])
+            body_spans.append(max(sx, sy))
+    upper_spans = []
+    for b in range(14, 19):
+        if np.isfinite(bin_min_x[b]):
+            sx = float(bin_max_x[b] - bin_min_x[b])
+            sy = float(bin_max_y[b] - bin_min_y[b])
+            upper_spans.append(max(sx, sy))
+
+    if body_spans and upper_spans:
+        ref = max(1e-3, float(np.median(body_spans)))
+        upper_narrow_ratio = min(1.0, float(min(upper_spans)) / ref)
+    else:
+        upper_narrow_ratio = 1.0
+
+    return float(base_w), float(base_d), float(upper_narrow_ratio)
+
+
 def analyze_binary_stl(file_path: str) -> dict:
     with open(file_path, 'rb') as f:
         header = f.read(84)
@@ -133,6 +171,7 @@ def analyze_binary_stl(file_path: str) -> dict:
         chunk_tris = 50000
         remaining = n_tri
 
+        # Pass 1: Bounds & signed volume (ultra-fast chunked read)
         while remaining > 0:
             cnt = min(chunk_tris, remaining)
             buf = f.read(cnt * 50)
@@ -142,18 +181,90 @@ def analyze_binary_stl(file_path: str) -> dict:
             v = arr['v']  # (cnt, 3, 3) float32
             min_xyz = np.minimum(min_xyz, v.min(axis=(0, 1)))
             max_xyz = np.maximum(max_xyz, v.max(axis=(0, 1)))
-            # Fast chunked signed volume without extra RAM
             v0 = v[:, 0, :].astype(np.float64)
             v1 = v[:, 1, :].astype(np.float64)
             v2 = v[:, 2, :].astype(np.float64)
             signed_vol += float(np.einsum('ij,ij->i', v0, np.cross(v1, v2)).sum()) / 6.0
             remaining -= cnt
 
-    dims = max_xyz - min_xyz
+        # Pass 2: Geometry health (exact overhang %, surface area, base stability, narrow upper spires)
+        dims = max_xyz - min_xyz
+        min_z = float(min_xyz[2])
+        h_total = max(1e-6, float(dims[2]))
+        n_bins = 20
+        bin_min_x = np.full(n_bins, np.inf, dtype=np.float64)
+        bin_max_x = np.full(n_bins, -np.inf, dtype=np.float64)
+        bin_min_y = np.full(n_bins, np.inf, dtype=np.float64)
+        bin_max_y = np.full(n_bins, -np.inf, dtype=np.float64)
+
+        total_area = 0.0
+        overhang_area_30 = 0.0
+        overhang_area_45 = 0.0
+        overhang_area_60 = 0.0
+        edge_sum = 0.0
+        # Overhang angle from horizontal: 30 deg -> |nz| > sin(30)=0.5; 45 -> 0.7071; 60 -> 0.8660
+        cos_30 = -0.50
+        cos_45 = -0.70710678
+        cos_60 = -0.86602540
+        bed_ignore_z = min_z + 0.5
+
+        f.seek(84)
+        remaining = n_tri
+        while remaining > 0:
+            cnt = min(chunk_tris, remaining)
+            buf = f.read(cnt * 50)
+            if not buf:
+                break
+            arr = np.frombuffer(buf, dtype=STL_DTYPE)
+            v = arr['v']
+            v0 = v[:, 0, :].astype(np.float64)
+            v1 = v[:, 1, :].astype(np.float64)
+            v2 = v[:, 2, :].astype(np.float64)
+            e1 = v1 - v0
+            e2 = v2 - v0
+            cross = np.cross(e1, e2)
+            double_area = np.linalg.norm(cross, axis=1)
+            tri_area = double_area * 0.5
+            valid = double_area > 1e-12
+            if np.any(valid):
+                nz = cross[valid, 2] / double_area[valid]
+                ta = tri_area[valid]
+                tri_max_z = np.maximum(np.maximum(v0[valid, 2], v1[valid, 2]), v2[valid, 2])
+                above_bed = tri_max_z > bed_ignore_z
+                total_area += float(ta.sum())
+                overhang_area_30 += float(ta[above_bed & (nz < cos_30)].sum())
+                overhang_area_45 += float(ta[above_bed & (nz < cos_45)].sum())
+                overhang_area_60 += float(ta[above_bed & (nz < cos_60)].sum())
+                edge_sum += float(np.linalg.norm(e1[valid], axis=1).sum())
+
+            # Update Z-profile bins (fast vectorized)
+            z_cent = (v0[:, 2] + v1[:, 2] + v2[:, 2]) / 3.0
+            b_idx = np.clip(((z_cent - min_z) / h_total * n_bins).astype(np.int32), 0, n_bins - 1)
+            tx_min = np.minimum(np.minimum(v0[:, 0], v1[:, 0]), v2[:, 0])
+            tx_max = np.maximum(np.maximum(v0[:, 0], v1[:, 0]), v2[:, 0])
+            ty_min = np.minimum(np.minimum(v0[:, 1], v1[:, 1]), v2[:, 1])
+            ty_max = np.maximum(np.maximum(v0[:, 1], v1[:, 1]), v2[:, 1])
+            np.minimum.at(bin_min_x, b_idx, tx_min)
+            np.maximum.at(bin_max_x, b_idx, tx_max)
+            np.minimum.at(bin_min_y, b_idx, ty_min)
+            np.maximum.at(bin_max_y, b_idx, ty_max)
+            remaining -= cnt
+
     vol_cm3 = abs(signed_vol) / 1000.0
     bbox_vol_cm3 = float(dims[0] * dims[1] * dims[2]) / 1000.0
+    is_vol_est = False
     if vol_cm3 <= 0.0 or vol_cm3 > bbox_vol_cm3 * 1.05:
         vol_cm3 = bbox_vol_cm3 * 0.35
+        is_vol_est = True
+
+    base_w, base_d, upper_narrow_ratio = _compute_z_profile_metrics(
+        min_xyz, max_xyz, bin_min_x, bin_max_x, bin_min_y, bin_max_y
+    )
+    sa_cm2 = total_area / 100.0
+    oh30 = (overhang_area_30 / total_area * 100.0) if total_area > 1e-6 else 0.0
+    oh45 = (overhang_area_45 / total_area * 100.0) if total_area > 1e-6 else 0.0
+    oh60 = (overhang_area_60 / total_area * 100.0) if total_area > 1e-6 else 0.0
+    avg_edge = (edge_sum / max(1, n_tri))
 
     return {
         "min_xyz": [float(min_xyz[0]), float(min_xyz[1]), float(min_xyz[2])],
@@ -163,6 +274,16 @@ def analyze_binary_stl(file_path: str) -> dict:
         "height": float(dims[2]),
         "faces": int(n_tri),
         "vol_cm3": float(vol_cm3),
+        "is_volume_estimated": is_vol_est,
+        "surface_area_cm2": float(sa_cm2),
+        "has_overhang_data": True,
+        "overhang_pct_30": float(oh30),
+        "overhang_pct_45": float(oh45),
+        "overhang_pct_60": float(oh60),
+        "base_width": float(base_w),
+        "base_depth": float(base_d),
+        "upper_narrow_ratio": float(upper_narrow_ratio),
+        "avg_tri_edge_mm": float(avg_edge),
     }
 
 
@@ -379,7 +500,50 @@ def analyze_3mf_streaming(file_path: str) -> dict:
     if total_verts == 0 or not np.all(np.isfinite(min_xyz)):
         raise ValueError("No valid 3D geometry found in 3MF file.")
 
+    # Pass 2 (ultra-low-RAM 1KB Z-histogram): base footprint & upper narrow spire detection
     dims = max_xyz - min_xyz
+    min_z = float(min_xyz[2])
+    h_total = max(1e-6, float(dims[2]))
+    n_bins = 20
+    bin_min_x = np.full(n_bins, np.inf, dtype=np.float64)
+    bin_max_x = np.full(n_bins, -np.inf, dtype=np.float64)
+    bin_min_y = np.full(n_bins, np.inf, dtype=np.float64)
+    bin_max_y = np.full(n_bins, -np.inf, dtype=np.float64)
+
+    with zipfile.ZipFile(file_path, 'r') as z:
+        for model_name, mat in parts:
+            rot = (mat[:3, :3] * unit_scale).astype(np.float32)
+            trans = (mat[3, :3] * unit_scale).astype(np.float32)
+            is_identity_rot = np.allclose(rot, np.eye(3, dtype=np.float32), atol=1e-6)
+            is_zero_trans = np.allclose(trans, 0.0, atol=1e-6)
+            with z.open(model_name) as f:
+                rem = b''
+                while True:
+                    chunk = f.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    data = rem + chunk
+                    last_gt = data.rfind(b'>')
+                    if last_gt != -1:
+                        proc, rem = data[:last_gt + 1], data[last_gt + 1:]
+                    else:
+                        proc, rem = b'', data
+                    if b'<vertex' in proc:
+                        arr = _extract_vertices_from_chunk(proc)
+                        if arr is not None and len(arr) > 0:
+                            if not is_identity_rot:
+                                arr = arr @ rot
+                            if not is_zero_trans:
+                                arr += trans
+                            b_idx = np.clip(((arr[:, 2] - min_z) / h_total * n_bins).astype(np.int32), 0, n_bins - 1)
+                            np.minimum.at(bin_min_x, b_idx, arr[:, 0])
+                            np.maximum.at(bin_max_x, b_idx, arr[:, 0])
+                            np.minimum.at(bin_min_y, b_idx, arr[:, 1])
+                            np.maximum.at(bin_max_y, b_idx, arr[:, 1])
+
+    base_w, base_d, upper_narrow_ratio = _compute_z_profile_metrics(
+        min_xyz, max_xyz, bin_min_x, bin_max_x, bin_min_y, bin_max_y
+    )
     vol_cm3 = float(dims[0] * dims[1] * dims[2]) / 1000.0 * 0.35
     return {
         "min_xyz": [float(min_xyz[0]), float(min_xyz[1]), float(min_xyz[2])],
@@ -389,6 +553,11 @@ def analyze_3mf_streaming(file_path: str) -> dict:
         "height": float(dims[2]),
         "faces": int(total_faces),
         "vol_cm3": float(vol_cm3),
+        "is_volume_estimated": True,
+        "has_overhang_data": False,
+        "base_width": float(base_w),
+        "base_depth": float(base_d),
+        "upper_narrow_ratio": float(upper_narrow_ratio),
     }
 
 
@@ -420,6 +589,29 @@ def analyze_obj_streaming(file_path: str) -> dict:
         raise ValueError("No valid vertices found in OBJ file.")
 
     dims = max_xyz - min_xyz
+    min_z = float(min_xyz[2])
+    h_total = max(1e-6, float(dims[2]))
+    n_bins = 20
+    bin_min_x = np.full(n_bins, np.inf, dtype=np.float64)
+    bin_max_x = np.full(n_bins, -np.inf, dtype=np.float64)
+    bin_min_y = np.full(n_bins, np.inf, dtype=np.float64)
+    bin_max_y = np.full(n_bins, -np.inf, dtype=np.float64)
+
+    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            if line.startswith('v '):
+                parts = line.split()
+                if len(parts) >= 4:
+                    x, y, z_v = float(parts[1]), float(parts[2]), float(parts[3])
+                    b = min(n_bins - 1, max(0, int((z_v - min_z) / h_total * n_bins)))
+                    if x < bin_min_x[b]: bin_min_x[b] = x
+                    if x > bin_max_x[b]: bin_max_x[b] = x
+                    if y < bin_min_y[b]: bin_min_y[b] = y
+                    if y > bin_max_y[b]: bin_max_y[b] = y
+
+    base_w, base_d, upper_narrow_ratio = _compute_z_profile_metrics(
+        min_xyz, max_xyz, bin_min_x, bin_max_x, bin_min_y, bin_max_y
+    )
     vol_cm3 = float(dims[0] * dims[1] * dims[2]) / 1000.0 * 0.35
     return {
         "min_xyz": [float(min_xyz[0]), float(min_xyz[1]), float(min_xyz[2])],
@@ -429,6 +621,11 @@ def analyze_obj_streaming(file_path: str) -> dict:
         "height": float(dims[2]),
         "faces": int(faces),
         "vol_cm3": float(vol_cm3),
+        "is_volume_estimated": True,
+        "has_overhang_data": False,
+        "base_width": float(base_w),
+        "base_depth": float(base_d),
+        "upper_narrow_ratio": float(upper_narrow_ratio),
     }
 
 
@@ -477,194 +674,17 @@ def analyze_file_smart(file_path: str) -> dict:
         raise ValueError("Only STL, 3MF, and OBJ files are supported.")
 
 
-def _sanitize_hex_color(color: str, default_color: str = "#000000") -> str:
-    if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color.strip()):
-        return color.strip().upper()
-    return default_color
-
-
-def build_bambu_config(
-    height: float,
-    mode: str,
-    filament: str = "pla_basic",
-    nozzle_temp: int = None,
-    bed_temp: int = None,
-    filament_color: str = None,
-):
-    """Build exact calibrated Bambu Lab A1 project_settings.config (PLA Basic & PLA Silk+)."""
-    cfg = get_base_bambu_template()
-    for k, v in list(cfg.items()):
-        if isinstance(v, list) and len(v) == 4:
-            cfg[k] = [v[0]]
-
-    is_silk = (filament == "pla_silk")
-    default_nozzle = 215 if is_silk else 220
-    default_bed = 60 if is_silk else 65
-    default_color = "#D4AF37" if is_silk else "#000000"
-
-    nt = int(nozzle_temp) if nozzle_temp is not None else default_nozzle
-    nt = max(185, min(260, nt))
-    bt = int(bed_temp) if bed_temp is not None else default_bed
-    bt = max(35, min(90, bt))
-    color_hex = _sanitize_hex_color(filament_color, default_color)
-
-    cfg["flush_volumes_matrix"] = ["0"]
-    cfg["flush_volumes_vector"] = ["0", "0"]
-
-    cfg["printer_model"] = "Bambu Lab A1"
-    cfg["printer_settings_id"] = "Bambu Lab A1 0.4 nozzle"
-    cfg["print_compatible_printers"] = ["Bambu Lab A1 0.4 nozzle"]
-    cfg["filament_diameter"] = ["1.75"]
-    cfg["filament_type"] = ["PLA"]
-    cfg["filament_colour"] = [color_hex]
-    cfg["default_filament_colour"] = [color_hex]
-    cfg["filament_self_index"] = ["1"]
-    cfg["filament_map"] = ["1"]
-    cfg["filament_volume_map"] = ["0"]
-    cfg["filament_is_support"] = ["0"]
-    cfg["curr_bed_type"] = "Textured PEI Plate"
-    cfg["textured_plate_temp"] = [str(bt)]
-    cfg["textured_plate_temp_initial_layer"] = [str(bt)]
-    cfg["nozzle_temperature"] = [str(nt)]
-    cfg["nozzle_temperature_initial_layer"] = [str(nt)]
-
-    if is_silk:
-        cfg["default_filament_profile"] = ["Generic PLA Silk @BBL A1"]
-        cfg["filament_settings_id"] = ["Generic PLA Silk @BBL A1"]
-        cfg["filament_vendor"] = ["Generic"]
-        cfg["filament_ids"] = ["GFL96"]
-        cfg["nozzle_temperature_range_low"] = ["200"]
-        cfg["nozzle_temperature_range_high"] = ["220"]
-        cfg["filament_max_volumetric_speed"] = ["8"]
-    else:
-        cfg["default_filament_profile"] = ["Bambu PLA Basic @BBL A1"]
-        cfg["filament_settings_id"] = ["Bambu PLA Basic @BBL A1"]
-        cfg["filament_vendor"] = ["Bambu Lab"]
-        cfg["filament_ids"] = ["GFA00"]
-        cfg["nozzle_temperature_range_low"] = ["190"]
-        cfg["nozzle_temperature_range_high"] = ["240"]
-        cfg["filament_max_volumetric_speed"] = ["21"]
-
-    cfg["initial_layer_print_height"] = "0.2"
-    cfg["seam_position"] = "back"
-    cfg["apply_scarf_seam_on_circles"] = "1"
-    cfg["scarf_seam_type"] = "contour_and_hole"
-    cfg["scarf_length"] = "15"
-
-    cfg["enable_support"] = "1"
-    cfg["support_type"] = "tree(auto)"
-    cfg["support_style"] = "tree_slim"
-    cfg["independent_support_layer_height"] = "1"
-    cfg["support_threshold_angle"] = "30"
-
-    if height <= 50.0:
-        cfg["tree_support_branch_diameter"] = "2.0"
-        cfg["tree_support_tip_diameter"] = "0.5"
-        z_gap = "0.18" if is_silk else "0.16"
-        cfg["support_top_z_distance"] = z_gap
-        cfg["support_bottom_z_distance"] = z_gap
-        cfg["support_object_xy_distance"] = "0.35" if is_silk else "0.30"
-    else:
-        cfg["tree_support_branch_diameter"] = "3.0"
-        cfg["tree_support_tip_diameter"] = "0.8"
-        cfg["support_top_z_distance"] = "0.20"
-        cfg["support_bottom_z_distance"] = "0.20"
-        cfg["support_object_xy_distance"] = "0.45"
-
-    if mode == "crystal":
-        if height <= 50.0:
-            layer_height = "0.08"
-            preset_name = "0.08mm Extra Fine @BBL A1"
-            outer_wall_speed = 35
-            inner_wall_speed = 80
-            sparse_infill_speed = 120
-            infill_density = "15%"
-            wall_loops = 4
-        elif height <= 130.0:
-            layer_height = "0.12"
-            preset_name = "0.12mm High Quality @BBL A1"
-            outer_wall_speed = 40 if is_silk else 45
-            inner_wall_speed = 120
-            sparse_infill_speed = 180
-            infill_density = "15%"
-            wall_loops = 3
-        else:
-            layer_height = "0.16"
-            preset_name = "0.16mm Optimal @BBL A1"
-            outer_wall_speed = 45 if is_silk else 65
-            inner_wall_speed = 120 if is_silk else 150
-            sparse_infill_speed = 180 if is_silk else 220
-            infill_density = "12%"
-            wall_loops = 3
-
-        cfg["wall_generator"] = "arachne"
-        cfg["sparse_infill_pattern"] = "gyroid"
-
-    elif mode == "mechanical":
-        layer_height = "0.20"
-        preset_name = "0.20mm Standard @BBL A1"
-        outer_wall_speed = 120
-        inner_wall_speed = 180
-        sparse_infill_speed = 220
-        infill_density = "25%"
-        wall_loops = 4
-        cfg["wall_generator"] = "classic"
-        cfg["sparse_infill_pattern"] = "gyroid"
-        cfg["top_shell_layers"] = "6"
-        cfg["bottom_shell_layers"] = "5"
-
-    else:  # Standard / Fast
-        layer_height = "0.20"
-        preset_name = "0.20mm Standard @BBL A1"
-        outer_wall_speed = 150
-        inner_wall_speed = 220
-        sparse_infill_speed = 270
-        infill_density = "15%"
-        wall_loops = 2
-        cfg["wall_generator"] = "arachne"
-        cfg["sparse_infill_pattern"] = "cross_hatch"
-
-    # PLA Silk+ Mirror-Gloss & Layer-Strength Calibration across all modes
-    if is_silk:
-        outer_wall_speed = min(outer_wall_speed, 45)
-        inner_wall_speed = min(inner_wall_speed, 120)
-        sparse_infill_speed = min(sparse_infill_speed, 180)
-        wall_loops = max(wall_loops, 3)
-        cfg["outer_wall_acceleration"] = ["2000"]
-        cfg["top_surface_speed"] = ["100"]
-    else:
-        cfg["outer_wall_acceleration"] = ["5000"]
-        cfg["top_surface_speed"] = ["200"]
-
-    cfg["print_settings_id"] = preset_name
-    cfg["default_print_profile"] = preset_name
-    cfg["layer_height"] = layer_height
-    cfg["outer_wall_speed"] = [str(outer_wall_speed)]
-    cfg["inner_wall_speed"] = [str(inner_wall_speed)]
-    cfg["sparse_infill_speed"] = [str(sparse_infill_speed)]
-    cfg["sparse_infill_density"] = infill_density
-    cfg["wall_loops"] = str(wall_loops)
-
-    process_diff = (
-        "enable_support;support_type;support_style;support_threshold_angle;"
-        "layer_height;outer_wall_speed;inner_wall_speed;outer_wall_acceleration;"
-        "top_surface_speed;wall_generator;sparse_infill_pattern;wall_loops;"
-        "seam_position;support_top_z_distance;support_object_xy_distance;"
-    )
-    filament_diff = (
-        "nozzle_temperature;nozzle_temperature_initial_layer;"
-        "textured_plate_temp;textured_plate_temp_initial_layer;"
-        "filament_max_volumetric_speed"
-    )
-    cfg["different_settings_to_system"] = [process_diff, filament_diff, ""]
-    return cfg, layer_height, preset_name
-
-
 def _write_bambu_metadata_to_zip(zout: zipfile.ZipFile, cfg: dict, display_name: str):
     safe_name = html.escape(os.path.basename(display_name), quote=True)
     active_color = "#000000"
     if isinstance(cfg.get("filament_colour"), list) and cfg["filament_colour"]:
         active_color = cfg["filament_colour"][0]
+    active_nozzle = 0.4
+    if isinstance(cfg.get("nozzle_diameter"), list) and cfg["nozzle_diameter"]:
+        try:
+            active_nozzle = float(cfg["nozzle_diameter"][0])
+        except Exception:
+            active_nozzle = 0.4
     slice_info_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<config>\n'
@@ -704,7 +724,7 @@ def _write_bambu_metadata_to_zip(zout: zipfile.ZipFile, cfg: dict, display_name:
         "filament_colors": [active_color],
         "filament_ids": [0],
         "first_extruder": 0,
-        "nozzle_diameter": 0.4
+        "nozzle_diameter": active_nozzle
     }
 
     zout.writestr('[Content_Types].xml', CONTENT_TYPES_XML)
@@ -1118,6 +1138,9 @@ def generate_optimized_3mf(
     scale_factor: float = 1.0,
     display_name: str = None,
     filament: str = "pla_basic",
+    nozzle: str = "0.4",
+    support_mode: str = "auto",
+    ironing_mode: str = "no ironing",
     nozzle_temp: int = None,
     bed_temp: int = None,
     filament_color: str = None,
@@ -1132,10 +1155,15 @@ def generate_optimized_3mf(
     width = meta["width"] * scale_factor
     depth = meta["depth"] * scale_factor
     height = meta["height"] * scale_factor
-    cfg, layer_height, preset_name = build_bambu_config(
+    cfg, summary = build_bambu_config(
         height,
-        mode,
+        mode=mode,
         filament=filament,
+        nozzle=nozzle,
+        support_mode=support_mode,
+        ironing_mode=ironing_mode,
+        meta=meta,
+        scale_factor=scale_factor,
         nozzle_temp=nozzle_temp,
         bed_temp=bed_temp,
         filament_color=filament_color,
@@ -1156,8 +1184,10 @@ def generate_optimized_3mf(
         "width": round(width, 1),
         "depth": round(depth, 1),
         "height": round(height, 1),
-        "layer_height": layer_height,
-        "preset_name": preset_name,
+        "layer_height": summary["layer_height"],
+        "preset_name": summary["preset_name"],
+        "nozzle": summary["nozzle"],
+        "summary": summary,
     }
 
 
@@ -1212,7 +1242,25 @@ def auth_check(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "Bambu A1 Cloud Optimizer", "engine": "streaming-low-ram", "auth_enabled": True}
+    return {
+        "status": "ok",
+        "app": "Bambu A1 Cloud Optimizer",
+        "engine": "streaming-low-ram-v4-a1-native",
+        "printer": "Bambu Lab A1 (256x256x256)",
+        "nozzles": ["0.4", "0.2"],
+        "auth_enabled": True,
+    }
+
+
+def _is_safe_tmp_path(path: str) -> bool:
+    if not path:
+        return False
+    try:
+        real_tmp = os.path.realpath(path)
+        real_base = os.path.realpath(UPLOAD_TMP_DIR)
+        return os.path.commonpath([real_tmp, real_base]) == real_base
+    except Exception:
+        return False
 
 
 def cleanup_stale_uploads(max_age_seconds: int = 1800):
@@ -1251,8 +1299,7 @@ async def analyze_model(
         with open(tmp_path + ".meta.json", "w", encoding="utf-8") as mf:
             json.dump(meta, mf)
 
-        est_weight = meta["vol_cm3"] * 1.24 * 0.45
-        est_cost = est_weight * 1.20
+        pinfo = evaluate_printability(meta, mode="crystal", nozzle="0.4", scale_factor=1.0)
         gc.collect()
 
         return {
@@ -1262,14 +1309,49 @@ async def analyze_model(
             "depth": round(meta["depth"], 1),
             "height": round(meta["height"], 1),
             "faces": meta["faces"],
-            "est_weight_g": round(max(1.0, est_weight), 1),
-            "est_cost_rs": round(max(1.0, est_cost), 1),
+            "est_weight_g": pinfo["est_weight_g"],
+            "est_cost_rs": pinfo["est_cost_rs"],
+            "est_time_str": pinfo["est_time_str"],
+            "printability": pinfo,
             "tmp_path": tmp_path
         }
     except Exception as e:
         cleanup_temp_files(tmp_path, tmp_path + ".meta.json")
         gc.collect()
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/evaluate")
+async def evaluate_model(
+    tmp_path: str = Form(...),
+    mode: str = Form("crystal"),
+    scale: float = Form(1.0),
+    nozzle: str = Form("0.4"),
+    filament: str = Form("pla_basic"),
+    support_mode: str = Form("auto"),
+    ironing_mode: str = Form("top"),
+    nozzle_temp: int = Form(None),
+    bed_temp: int = Form(None),
+    user: str = Depends(get_current_user),
+):
+    if not _is_safe_tmp_path(tmp_path) or not os.path.exists(tmp_path + ".meta.json"):
+        raise HTTPException(status_code=400, detail="Temporary file expired. Please upload again.")
+    with open(tmp_path + ".meta.json", "r", encoding="utf-8") as mf:
+        meta = json.load(mf)
+    scale = max(0.05, min(20.0, float(scale)))
+    _, summary = build_bambu_config(
+        meta["height"] * scale,
+        mode=mode,
+        filament=filament,
+        nozzle=nozzle,
+        support_mode=support_mode,
+        ironing_mode=ironing_mode,
+        meta=meta,
+        scale_factor=scale,
+        nozzle_temp=nozzle_temp,
+        bed_temp=bed_temp,
+    )
+    return {"success": True, "summary": summary, "printability": summary["printability"]}
 
 
 def cleanup_temp_files(*paths):
@@ -1289,18 +1371,23 @@ async def optimize_model(
     mode: str = Form("crystal"),
     scale: float = Form(1.0),
     filament: str = Form("pla_basic"),
+    nozzle: str = Form("0.4"),
+    support_mode: str = Form("auto"),
+    ironing_mode: str = Form("no ironing"),
     nozzle_temp: int = Form(None),
     bed_temp: int = Form(None),
     filament_color: str = Form(None),
     user: str = Depends(get_current_user)
 ):
-    if not os.path.exists(tmp_path):
+    if not _is_safe_tmp_path(tmp_path) or not os.path.exists(tmp_path):
         raise HTTPException(status_code=400, detail="Temporary file expired. Please upload again.")
 
     base_name = os.path.splitext(original_name)[0]
     scale_str = f"_{int(scale * 100)}pct" if abs(scale - 1.0) > 1e-4 else ""
+    noz_tag = "_0.2mm" if str(nozzle).strip() == "0.2" else ""
     fil_tag = "_PLASilk" if filament == "pla_silk" else ""
-    out_filename = f"{base_name}{scale_str}{fil_tag}_BambuA1_Optimized.3mf"
+    iron_tag = "_Ironed" if str(ironing_mode).strip().lower() in ("top", "topmost", "solid") else ""
+    out_filename = f"{base_name}{scale_str}{noz_tag}{fil_tag}{iron_tag}_BambuA1_Optimized.3mf"
     out_path = os.path.join(UPLOAD_TMP_DIR, f"out_{uuid.uuid4().hex}.3mf")
 
     try:
@@ -1311,6 +1398,9 @@ async def optimize_model(
             scale_factor=scale,
             display_name=original_name,
             filament=filament,
+            nozzle=nozzle,
+            support_mode=support_mode,
+            ironing_mode=ironing_mode,
             nozzle_temp=nozzle_temp,
             bed_temp=bed_temp,
             filament_color=filament_color,
@@ -1422,7 +1512,7 @@ def index():
       </form>
 
       <div class="mt-6 text-center text-slate-500 text-xs">
-        Bambu Lab A1 Official Compatible 3MF Engine &bull; Streaming v3.1 (PLA Silk+ Ready)
+        Bambu Lab A1 Official Compatible 3MF Engine &bull; Streaming v4.0 (0.4 / 0.2 Nozzle &bull; Smart Printability)
       </div>
     </div>
   </div>
@@ -1439,7 +1529,7 @@ def index():
         Drop Your Model. Download Ready-To-Print 3MF.
       </h2>
       <p class="text-slate-400 text-sm mt-2 max-w-2xl mx-auto">
-        Automatically applies <b>Arachne wall generation</b>, <b>Tree Slim Auto supports</b>, <b>0.16mm Z-contact gap</b>, and <b>65°C PEI bed adhesion</b> directly into official Bambu Studio package structure.
+        Official <b>Bambu Lab A1 (256&times;256&times;256)</b> engine with smart geometry checks, <b>0.4mm / 0.2mm nozzle recommendations</b>, <b>thin-wall &amp; fragile-detail protection</b>, auto <b>Tree Slim / Hybrid supports</b>, and <b>anti-tip brim</b>.
       </p>
     </div>
 
@@ -1490,6 +1580,47 @@ def index():
         </button>
       </div>
 
+      <!-- Smart Printability & Nozzle Recommendation Banner -->
+      <div id="recommendation-banner" class="hidden rounded-2xl p-4 border-2 transition-all">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span id="rec-icon" class="text-lg">💡</span>
+              <span id="rec-title" class="text-sm font-black">Nozzle Recommendation</span>
+            </div>
+            <p id="rec-message" class="text-xs font-medium leading-relaxed"></p>
+          </div>
+          <div id="rec-actions" class="flex flex-wrap gap-2 shrink-0"></div>
+        </div>
+      </div>
+
+      <!-- Geometry Health Chips -->
+      <div id="health-chips" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Detail Score</div>
+          <div class="text-sm font-black text-slate-800" id="chip-detail">-</div>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Overhang &gt;45&deg;</div>
+          <div class="text-sm font-black text-slate-800" id="chip-overhang">-</div>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Stability (H/Base)</div>
+          <div class="text-sm font-black text-slate-800" id="chip-stability">-</div>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Est Print Time</div>
+          <div class="text-sm font-black text-slate-800" id="chip-time">-</div>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 col-span-2 sm:col-span-1">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Auto Brim</div>
+          <div class="text-sm font-black text-slate-800" id="chip-brim">-</div>
+        </div>
+      </div>
+
+      <!-- Dynamic Printability Warnings -->
+      <div id="warnings-box" class="hidden space-y-1.5"></div>
+
       <!-- Slicing Mode Selection -->
       <div>
         <label class="block text-sm font-bold text-slate-800 mb-2">1. Select Print Precision Mode</label>
@@ -1519,10 +1650,41 @@ def index():
         </div>
       </div>
 
+      <!-- Nozzle Size Selection (0.4mm vs 0.2mm with Live Recommendation) -->
+      <div>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <label class="text-sm font-bold text-slate-800">2. Select Nozzle Size (Bambu Lab A1)</label>
+          <span id="nozzle-live-badge" class="text-[11px] font-bold text-teal-800 bg-teal-100 border border-teal-200 px-2.5 py-0.5 rounded-full">
+            0.4mm Nozzle Active
+          </span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label id="noz-card-0.4" onclick="selectNozzle('0.4')" class="relative flex flex-col p-4 border-2 border-teal-500 bg-teal-50/40 rounded-2xl cursor-pointer hover:bg-teal-50/70 transition">
+            <input type="radio" name="nozzle" value="0.4" checked class="absolute top-4 right-4 text-teal-600 focus:ring-teal-500">
+            <div class="flex items-center gap-2 pr-6">
+              <span class="text-sm font-black text-slate-800">🔧 0.4mm Nozzle (Standard)</span>
+              <span id="noz-badge-0.4" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500 text-white">RECOMMENDED</span>
+            </div>
+            <span class="text-xs text-teal-700 font-semibold mt-0.5">0.08–0.20mm layers &bull; Fast &amp; Strong</span>
+            <span class="text-[11px] text-slate-500 mt-1.5">Best for statues &gt;60mm, everyday parts, and mechanical strength.</span>
+          </label>
+
+          <label id="noz-card-0.2" onclick="selectNozzle('0.2')" class="relative flex flex-col p-4 border-2 border-slate-200 bg-white rounded-2xl cursor-pointer hover:bg-indigo-50/50 transition">
+            <input type="radio" name="nozzle" value="0.2" class="absolute top-4 right-4 text-indigo-600 focus:ring-indigo-500">
+            <div class="flex items-center gap-2 pr-6">
+              <span class="text-sm font-black text-slate-800">🔬 0.2mm Nozzle (Ultra-Fine)</span>
+              <span id="noz-badge-0.2" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">RECOMMENDED</span>
+            </div>
+            <span class="text-xs text-indigo-700 font-semibold mt-0.5">0.06–0.12mm layers &bull; 0.22mm Line Width &bull; 2 mm&sup3;/s Flow</span>
+            <span class="text-[11px] text-slate-500 mt-1.5">Best for small idols (&le;60mm), faces, fingers, Vel/spears, and sharp ornaments.</span>
+          </label>
+        </div>
+      </div>
+
       <!-- Filament Material Selection -->
       <div>
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <label class="text-sm font-bold text-slate-800">2. Select Filament Material (1.75mm)</label>
+          <label class="text-sm font-bold text-slate-800">3. Select Filament Material (1.75mm)</label>
           <span id="filament-live-badge" class="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
             PLA Basic &bull; 220°C Nozzle &bull; 65°C Bed &bull; 21 mm³/s Flow
           </span>
@@ -1577,7 +1739,7 @@ def index():
       <!-- Quick Scaling Tools -->
       <div>
         <div class="flex items-center justify-between mb-2">
-          <label class="text-sm font-bold text-slate-800">3. Adjust Idol Height & Scale</label>
+          <label class="text-sm font-bold text-slate-800">4. Adjust Idol Height &amp; Scale</label>
           <span class="text-xs font-bold text-teal-700 bg-teal-100 px-2.5 py-0.5 rounded-full" id="active-scale-badge">100% Scale</span>
         </div>
         
@@ -1597,6 +1759,40 @@ def index():
           <button onclick="applyHeight()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl transition">
             Set
           </button>
+        </div>
+      </div>
+
+      <!-- Support Strategy, Ironing & Active Calibration Preview -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+        <div class="space-y-3">
+          <div>
+            <label for="support-mode-select" class="block text-sm font-bold text-slate-800 mb-1.5">5. Support Strategy</label>
+            <select id="support-mode-select" onchange="scheduleEvaluate()" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500">
+              <option value="auto" selected>🤖 Auto Smart Support (Recommended)</option>
+              <option value="tree_slim">🌿 Force Tree Slim (Delicate / Easy Release)</option>
+              <option value="tree_hybrid">🌳 Force Tree Hybrid (Heavy Overhangs / Strong)</option>
+              <option value="none">🚫 No Supports (Flat / Self-Supporting Models)</option>
+            </select>
+            <p class="text-[11px] text-slate-500 mt-1" id="support-reason-text">Small overhangs are always protected (never dropped).</p>
+          </div>
+
+          <div>
+            <label for="ironing-mode-select" class="block text-sm font-bold text-slate-800 mb-1.5">6. Ironing (Glass-Smooth Flat Surfaces)</label>
+            <select id="ironing-mode-select" onchange="scheduleEvaluate()" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500">
+              <option value="top" selected>✨ All Top Surfaces (Best for Idol Pedestals &amp; Flat Steps)</option>
+              <option value="topmost">⚡ Topmost Surface Only (Faster)</option>
+              <option value="no ironing">🚫 Off (No Ironing)</option>
+            </select>
+            <p class="text-[11px] text-slate-500 mt-1">Smooths flat horizontal tops (30mm/s, 15–20% flow). Vertical curves stay untouched.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 text-slate-100 rounded-2xl p-4 text-[11px] space-y-1.5 flex flex-col justify-center">
+          <div class="font-extrabold text-teal-300 uppercase tracking-wider text-[10px]">Active A1 Calibration Summary</div>
+          <div id="live-summary-line1" class="text-slate-200">Preset: -</div>
+          <div id="live-summary-line2" class="text-slate-300">Support: -</div>
+          <div id="live-summary-line-iron" class="text-amber-300 font-semibold">Ironing: -</div>
+          <div id="live-summary-line3" class="text-emerald-300 font-semibold">Thin Walls ON &bull; Avoid Crossing ON &bull; Slope Z-Hop &bull; Small Overhang Protected</div>
         </div>
       </div>
 
@@ -1633,6 +1829,9 @@ def index():
     let originalFilename = "";
     let baseWidth = 0, baseDepth = 0, baseHeight = 0;
     let currentScale = 1.0;
+    let currentNozzle = "0.4";
+    let evalTimer = null;
+    let userEditedTemp = false;
 
     async function extractErrorMessage(res, fallback) {
       let msg = `${fallback} (HTTP ${res.status})`;
@@ -1785,12 +1984,20 @@ def index():
         baseDepth = data.depth;
         baseHeight = data.height;
         currentScale = 1.0;
+        currentNozzle = "0.4";
+        userEditedTemp = false;
+        selectNozzle("0.4", true);
+        syncSmartTemps();
 
         document.getElementById('filename-display').innerText = originalFilename;
         document.getElementById('badge-filetype').innerText = originalFilename.split('.').pop().toUpperCase();
         document.getElementById('height-input').value = baseHeight.toFixed(1);
 
         updateDimsUI();
+        if (data.printability) {
+          renderPrintability(data.printability, null);
+        }
+        scheduleEvaluate(true);
 
         document.getElementById('drop-zone').classList.add('hidden');
         document.getElementById('optimizer-panel').classList.remove('hidden');
@@ -1806,6 +2013,7 @@ def index():
       currentScale = factor;
       document.getElementById('height-input').value = (baseHeight * currentScale).toFixed(1);
       updateDimsUI();
+      scheduleEvaluate();
     }
 
     function applyHeight() {
@@ -1813,6 +2021,16 @@ def index():
       if (targetH > 0 && baseHeight > 0) {
         currentScale = targetH / baseHeight;
         updateDimsUI();
+        scheduleEvaluate();
+      }
+    }
+
+    function applySuggestedHeight(targetMm) {
+      if (targetMm > 0 && baseHeight > 0) {
+        currentScale = targetMm / baseHeight;
+        document.getElementById('height-input').value = targetMm.toFixed(1);
+        updateDimsUI();
+        scheduleEvaluate(true);
       }
     }
 
@@ -1824,6 +2042,7 @@ def index():
       currentScale = Math.min(scaleX, scaleY, scaleZ);
       document.getElementById('height-input').value = (baseHeight * currentScale).toFixed(1);
       updateDimsUI();
+      scheduleEvaluate(true);
     }
 
     function updateDimsUI() {
@@ -1833,11 +2052,50 @@ def index():
 
       document.getElementById('active-scale-badge').innerText = `${(currentScale * 100).toFixed(0)}% Scale`;
       document.getElementById('dims-display').innerText = `Active Dimensions: Width: ${w} mm | Depth: ${d} mm | Height: ${h} mm`;
+    }
 
-      const vol = (w * d * h) / 1000.0 * 0.35;
-      const weight = (vol * 1.24 * 0.45).toFixed(1);
-      const cost = (weight * 1.20).toFixed(0);
-      document.getElementById('cost-display').innerText = `📊 Est Material: ~${weight}g | Est PLA Cost: ~₹${cost}`;
+    function syncSmartTemps() {
+      if (userEditedTemp) return;
+      const mode = document.querySelector('input[name="mode"]:checked')?.value || 'crystal';
+      const fil = document.querySelector('input[name="filament"]:checked')?.value || 'pla_basic';
+      const nozzleInput = document.getElementById('nozzle-temp-input');
+      const bedInput = document.getElementById('bed-temp-input');
+      if (fil === 'pla_silk') {
+        nozzleInput.value = (mode === 'crystal') ? 215 : 220;
+        bedInput.value = 60;
+      } else {
+        nozzleInput.value = (mode === 'crystal') ? (currentNozzle === '0.2' ? 208 : 210) : 220;
+        bedInput.value = 65;
+      }
+      updateFilamentBadge(fil);
+    }
+
+    function selectNozzle(noz, skipEval) {
+      currentNozzle = (noz === '0.2') ? '0.2' : '0.4';
+      const radio = document.querySelector(`input[name="nozzle"][value="${currentNozzle}"]`);
+      if (radio) radio.checked = true;
+
+      const c04 = document.getElementById('noz-card-0.4');
+      const c02 = document.getElementById('noz-card-0.2');
+      const badge = document.getElementById('nozzle-live-badge');
+
+      if (currentNozzle === '0.2') {
+        c02.classList.remove('border-slate-200', 'bg-white');
+        c02.classList.add('border-indigo-500', 'bg-indigo-50/60');
+        c04.classList.remove('border-teal-500', 'bg-teal-50/40');
+        c04.classList.add('border-slate-200', 'bg-white');
+        badge.className = "text-[11px] font-bold text-indigo-800 bg-indigo-100 border border-indigo-300 px-2.5 py-0.5 rounded-full";
+        badge.innerText = "🔬 0.2mm Nozzle Active (Ultra-Fine • 2 mm³/s)";
+      } else {
+        c04.classList.remove('border-slate-200', 'bg-white');
+        c04.classList.add('border-teal-500', 'bg-teal-50/40');
+        c02.classList.remove('border-indigo-500', 'bg-indigo-50/60');
+        c02.classList.add('border-slate-200', 'bg-white');
+        badge.className = "text-[11px] font-bold text-teal-800 bg-teal-100 border border-teal-200 px-2.5 py-0.5 rounded-full";
+        badge.innerText = "0.4mm Nozzle Active (Standard A1)";
+      }
+      syncSmartTemps();
+      if (!skipEval) scheduleEvaluate(true);
     }
 
     function selectModeCard(selected) {
@@ -1854,6 +2112,8 @@ def index():
           card.classList.add('border-slate-200', 'bg-white');
         }
       });
+      syncSmartTemps();
+      scheduleEvaluate(true);
     }
 
     function selectFilament(fil) {
@@ -1861,28 +2121,24 @@ def index():
       if (radio) radio.checked = true;
       const basicCard = document.getElementById('fil-card-pla_basic');
       const silkCard = document.getElementById('fil-card-pla_silk');
-      const nozzleInput = document.getElementById('nozzle-temp-input');
-      const bedInput = document.getElementById('bed-temp-input');
       const colorInput = document.getElementById('filament-color-input');
+      userEditedTemp = false;
 
       if (fil === 'pla_silk') {
         silkCard.classList.remove('border-slate-200', 'bg-white');
         silkCard.classList.add('border-amber-500', 'bg-amber-50/60');
         basicCard.classList.remove('border-teal-500', 'bg-teal-50/40');
         basicCard.classList.add('border-slate-200', 'bg-white');
-        nozzleInput.value = 215;
-        bedInput.value = 60;
         colorInput.value = '#D4AF37';
       } else {
         basicCard.classList.remove('border-slate-200', 'bg-white');
         basicCard.classList.add('border-teal-500', 'bg-teal-50/40');
         silkCard.classList.remove('border-amber-500', 'bg-amber-50/60');
         silkCard.classList.add('border-slate-200', 'bg-white');
-        nozzleInput.value = 220;
-        bedInput.value = 65;
         colorInput.value = '#000000';
       }
-      updateFilamentBadge(fil);
+      syncSmartTemps();
+      scheduleEvaluate(true);
     }
 
     function setFilamentColor(hex) {
@@ -1893,25 +2149,184 @@ def index():
     function updateFilamentBadge(explicitFil) {
       const filEl = document.querySelector('input[name="filament"]:checked');
       const fil = explicitFil || (filEl ? filEl.value : 'pla_basic');
-      const nt = document.getElementById('nozzle-temp-input').value || (fil === 'pla_silk' ? 215 : 220);
+      const nt = document.getElementById('nozzle-temp-input').value || (fil === 'pla_silk' ? 215 : 210);
       const bt = document.getElementById('bed-temp-input').value || (fil === 'pla_silk' ? 60 : 65);
+      const flowTxt = (currentNozzle === '0.2') ? '2' : (fil === 'pla_silk' ? '8' : '21');
       const badge = document.getElementById('filament-live-badge');
       if (fil === 'pla_silk') {
         badge.className = "text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full";
-        badge.innerHTML = `✨ PLA Silk+ (1.75mm) &bull; ${nt}°C Nozzle &bull; ${bt}°C Bed &bull; 40mm/s Gloss &bull; 8 mm³/s Flow`;
+        badge.innerHTML = `✨ PLA Silk+ (1.75mm) &bull; ${nt}°C Nozzle &bull; ${bt}°C Bed &bull; Gloss &bull; ${flowTxt} mm³/s Flow`;
       } else {
         badge.className = "text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full";
-        badge.innerHTML = `PLA Basic (1.75mm) &bull; ${nt}°C Nozzle &bull; ${bt}°C Bed &bull; 21 mm³/s Flow`;
+        badge.innerHTML = `PLA Basic (1.75mm) &bull; ${nt}°C Nozzle &bull; ${bt}°C Bed &bull; ${flowTxt} mm³/s Flow`;
+      }
+    }
+
+    document.getElementById('nozzle-temp-input').addEventListener('change', () => { userEditedTemp = true; scheduleEvaluate(); });
+    document.getElementById('bed-temp-input').addEventListener('change', () => { userEditedTemp = true; scheduleEvaluate(); });
+
+    function scheduleEvaluate(immediate) {
+      if (!currentTmpPath) return;
+      if (evalTimer) clearTimeout(evalTimer);
+      evalTimer = setTimeout(runEvaluate, immediate ? 10 : 180);
+    }
+
+    async function runEvaluate() {
+      if (!currentTmpPath) return;
+      const mode = document.querySelector('input[name="mode"]:checked').value;
+      const filament = document.querySelector('input[name="filament"]:checked').value;
+      const supportMode = document.getElementById('support-mode-select').value;
+      const ironingMode = document.getElementById('ironing-mode-select').value;
+      const nozzleTemp = document.getElementById('nozzle-temp-input').value;
+      const bedTemp = document.getElementById('bed-temp-input').value;
+
+      const fd = new FormData();
+      fd.append('tmp_path', currentTmpPath);
+      fd.append('mode', mode);
+      fd.append('scale', currentScale);
+      fd.append('nozzle', currentNozzle);
+      fd.append('filament', filament);
+      fd.append('support_mode', supportMode);
+      fd.append('ironing_mode', ironingMode);
+      if (nozzleTemp) fd.append('nozzle_temp', nozzleTemp);
+      if (bedTemp) fd.append('bed_temp', bedTemp);
+
+      try {
+        const res = await fetch('/api/evaluate', { method: 'POST', body: fd });
+        if (!res.ok) return;
+        const data = await res.json();
+        renderPrintability(data.printability, data.summary);
+      } catch (_) {}
+    }
+
+    function renderPrintability(p, summary) {
+      if (!p) return;
+
+      // Update cost & time display
+      document.getElementById('cost-display').innerText =
+        `📊 Est Material: ~${p.est_weight_g}g | Est PLA Cost: ~₹${Math.round(p.est_cost_rs)} | Est Time: ~${p.est_time_str}`;
+
+      // Update health chips
+      document.getElementById('chip-detail').innerText = `${p.detail_score}/100`;
+      document.getElementById('chip-overhang').innerText = p.has_overhang_data ? `${p.overhang_pct_45}%` : 'Auto';
+      document.getElementById('chip-stability').innerText = `${p.slenderness_ratio}×`;
+      document.getElementById('chip-time').innerText = `~${p.est_time_str}`;
+      document.getElementById('chip-brim').innerText = p.needs_brim ? `${p.brim_width}mm ON` : 'Auto';
+
+      // Recommended badges on Nozzle cards
+      const b04 = document.getElementById('noz-badge-0.4');
+      const b02 = document.getElementById('noz-badge-0.2');
+      if (p.recommended_nozzle === '0.2') {
+        b02.classList.remove('hidden');
+        b02.innerText = p.nozzle_recommendation_level === 'strongly_recommended' ? 'RECOMMENDED' : 'OPTIONAL UPGRADE';
+        b02.className = p.nozzle_recommendation_level === 'strongly_recommended'
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white'
+          : 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-500 text-white';
+        b04.classList.add('hidden');
+      } else {
+        b04.classList.remove('hidden');
+        b02.classList.add('hidden');
+      }
+
+      // Main Recommendation Banner
+      const banner = document.getElementById('recommendation-banner');
+      const icon = document.getElementById('rec-icon');
+      const title = document.getElementById('rec-title');
+      const msg = document.getElementById('rec-message');
+      const actions = document.getElementById('rec-actions');
+      actions.innerHTML = '';
+      banner.classList.remove('hidden');
+
+      if (!p.fits_bed) {
+        banner.className = 'rounded-2xl p-4 border-2 border-rose-400 bg-rose-50 text-rose-900 transition-all';
+        icon.innerText = '🚨';
+        title.innerText = 'Model Exceeds Bambu Lab A1 Bed Limit (256×256×256 mm)';
+        msg.innerText = p.bed_warning;
+        actions.innerHTML = `<button type="button" onclick="fitBed()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow">Fit Max Bed (220mm)</button>`;
+      } else if (p.recommended_nozzle === '0.2' && currentNozzle === '0.4') {
+        const strong = p.nozzle_recommendation_level === 'strongly_recommended';
+        banner.className = strong
+          ? 'rounded-2xl p-4 border-2 border-amber-400 bg-amber-50 text-amber-950 transition-all'
+          : 'rounded-2xl p-4 border-2 border-indigo-300 bg-indigo-50 text-indigo-950 transition-all';
+        icon.innerText = strong ? '🔬' : '💡';
+        title.innerText = strong
+          ? 'Recommended: Switch to 0.2mm Nozzle for Best Detail!'
+          : 'Optional Tip: 0.2mm Nozzle Available for Extra Sharpness';
+        let extra = '';
+        if (p.suggested_height_for_04 && p.suggested_height_for_04 > p.height + 5) {
+          extra = ` Keeping 0.4mm nozzle? Scaling height up to ≥${Math.round(p.suggested_height_for_04)} mm makes thin features much stronger.`;
+        }
+        msg.innerText = p.nozzle_reason + extra;
+        let btns = `<button type="button" onclick="selectNozzle('0.2')" class="px-3.5 py-2 rounded-xl ${strong ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-extrabold shadow transition">Use 0.2mm Nozzle</button>`;
+        if (strong && p.suggested_height_for_04 && p.suggested_height_for_04 > p.height + 5) {
+          btns += `<button type="button" onclick="applySuggestedHeight(${Math.round(p.suggested_height_for_04)})" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-amber-400 text-amber-900 text-xs font-extrabold transition">Scale to ${Math.round(p.suggested_height_for_04)}mm (0.4mm)</button>`;
+        }
+        actions.innerHTML = btns;
+      } else if (currentNozzle === '0.2') {
+        banner.className = 'rounded-2xl p-4 border-2 border-emerald-400 bg-emerald-50 text-emerald-950 transition-all';
+        icon.innerText = '✅';
+        title.innerText = '0.2mm Ultra-Fine Nozzle Active (Official Bambu Lab A1 Profile)';
+        msg.innerText = `Using 0.22mm line width, ${p.est_layer_height}mm layer height, 2 mm³/s flow, thin walls ON, and gentle cooling slowdown. Expect ~${p.est_time_str} print time for razor-sharp facial/hand details.`;
+        if (p.recommended_nozzle === '0.4') {
+          actions.innerHTML = `<button type="button" onclick="selectNozzle('0.4')" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-emerald-500 text-emerald-900 text-xs font-extrabold transition">Switch to Faster 0.4mm</button>`;
+        }
+      } else {
+        banner.className = 'rounded-2xl p-4 border-2 border-emerald-300 bg-emerald-50/70 text-emerald-950 transition-all';
+        icon.innerText = '✅';
+        title.innerText = '0.4mm Nozzle is Great for This Size';
+        msg.innerText = p.nozzle_reason;
+      }
+
+      // Dynamic Warnings list (exclude duplicate main nozzle banner when already shown)
+      const wbox = document.getElementById('warnings-box');
+      const filtered = (p.warnings || []).filter(w =>
+        !w.title.includes('0.2mm Nozzle Recommended') &&
+        !w.title.includes('0.2mm Nozzle Optional') &&
+        !w.title.includes('Bed Limit Exceeded') &&
+        w.level !== 'ok'
+      );
+      if (filtered.length > 0) {
+        wbox.classList.remove('hidden');
+        wbox.innerHTML = filtered.map(w => {
+          const cls = w.level === 'warn'
+            ? 'bg-amber-50 border-amber-200 text-amber-900'
+            : 'bg-sky-50 border-sky-200 text-sky-900';
+          const emo = w.level === 'warn' ? '⚠️' : 'ℹ️';
+          return `<div class="rounded-xl border px-3 py-2 text-[11px] font-medium ${cls}"><b>${emo} ${w.title}:</b> ${w.message}</div>`;
+        }).join('');
+      } else {
+        wbox.classList.add('hidden');
+        wbox.innerHTML = '';
+      }
+
+      // Support reason text
+      document.getElementById('support-reason-text').innerText = p.support_reason;
+
+      // Active Calibration Summary
+      if (summary) {
+        document.getElementById('live-summary-line1').innerText =
+          `${summary.preset_name} • ${summary.layer_height}mm • ${summary.outer_wall_speed}mm/s outer • ${summary.wall_loops} walls • ${summary.nozzle_temp}°C/${summary.bed_temp}°C`;
+        const supTxt = summary.enable_support
+          ? `${summary.support_style} (Z=${summary.top_z_distance}mm, XY=${summary.xy_distance}mm)`
+          : 'Disabled (self-supporting)';
+        document.getElementById('live-summary-line2').innerText =
+          `Support: ${supTxt} • Brim: ${summary.brim_type === 'outer_only' ? summary.brim_width + 'mm outer' : 'auto'} • Flow: ${summary.max_volumetric_speed} mm³/s`;
+        const ironTxt = summary.ironing_type && summary.ironing_type !== 'no ironing'
+          ? `${summary.ironing_type} (${summary.ironing_flow} flow, ${summary.ironing_spacing}mm spacing)`
+          : 'Off';
+        document.getElementById('live-summary-line-iron').innerText = `Ironing: ${ironTxt}`;
       }
     }
 
     async function downloadOptimized3MF() {
       const btn = document.getElementById('download-btn');
       btn.disabled = true;
-      btn.innerText = "⏳ Packaging Bambu A1 3MF...";
+      btn.innerText = "⏳ Packaging Official Bambu A1 3MF...";
 
       const mode = document.querySelector('input[name="mode"]:checked').value;
       const filament = document.querySelector('input[name="filament"]:checked').value;
+      const supportMode = document.getElementById('support-mode-select').value;
+      const ironingMode = document.getElementById('ironing-mode-select').value;
       const nozzleTemp = document.getElementById('nozzle-temp-input').value;
       const bedTemp = document.getElementById('bed-temp-input').value;
       const filamentColor = document.getElementById('filament-color-input').value;
@@ -1922,6 +2337,9 @@ def index():
       formData.append('mode', mode);
       formData.append('scale', currentScale);
       formData.append('filament', filament);
+      formData.append('nozzle', currentNozzle);
+      formData.append('support_mode', supportMode);
+      formData.append('ironing_mode', ironingMode);
       formData.append('nozzle_temp', nozzleTemp);
       formData.append('bed_temp', bedTemp);
       formData.append('filament_color', filamentColor);
@@ -1941,9 +2359,11 @@ def index():
         const a = document.createElement('a');
         a.href = url;
         const scaleStr = Math.abs(currentScale - 1.0) > 1e-4 ? `_${Math.round(currentScale*100)}pct` : '';
+        const nozTag = currentNozzle === '0.2' ? '_0.2mm' : '';
         const filTag = filament === 'pla_silk' ? '_PLASilk' : '';
+        const ironTag = ironingMode !== 'no ironing' ? '_Ironed' : '';
         const base = originalFilename.substring(0, originalFilename.lastIndexOf('.')) || originalFilename;
-        a.download = `${base}${scaleStr}${filTag}_BambuA1_Optimized.3mf`;
+        a.download = `${base}${scaleStr}${nozTag}${filTag}${ironTag}_BambuA1_Optimized.3mf`;
         document.body.appendChild(a);
         a.click();
         a.remove();

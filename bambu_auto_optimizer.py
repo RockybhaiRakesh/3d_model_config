@@ -4,26 +4,19 @@ import json
 import zipfile
 import subprocess
 import trimesh
+import numpy as np
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from bambu_engine import (
+    MAX_BED_Z as MAX_BED_SIZE,
+    get_base_bambu_template,
+    build_bambu_config,
+)
 
 BAMBU_STUDIO_PATH = r"C:\Program Files\Bambu Studio\bambu-studio.exe"
-MAX_BED_SIZE = 256.0  # Bambu Lab A1 build limit in mm
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_JSON_PATH = os.path.join(SCRIPT_DIR, "bambu_base_template.json")
 ICON_PATH = os.path.join(SCRIPT_DIR, "app_icon.ico")
-
-def get_base_bambu_template():
-    """
-    Loads full 502-key official Bambu Studio project configuration template.
-    """
-    if os.path.exists(TEMPLATE_JSON_PATH):
-        try:
-            with open(TEMPLATE_JSON_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
 
 def load_mesh_safe(file_path):
     """
@@ -40,190 +33,149 @@ def load_mesh_safe(file_path):
         mesh = loaded
     return mesh
 
-def analyze_and_optimize_settings(mesh, mode="crystal"):
-    """
-    Dynamically tunes settings based on model bounding box & user intent.
-    """
-    extents = mesh.extents  # [dx, dy, dz]
+def extract_mesh_meta(mesh):
+    bounds = mesh.bounds
+    extents = mesh.extents
     width, depth, height = float(extents[0]), float(extents[1]), float(extents[2])
-    
-    cfg = get_base_bambu_template()
-    
-    # Single filament cleanup (eliminate 4-color AMS clutter)
-    for k, v in list(cfg.items()):
-        if isinstance(v, list) and len(v) == 4:
-            cfg[k] = [v[0]]
-            
-    cfg["flush_volumes_matrix"] = ["0"]
-    cfg["flush_volumes_vector"] = ["0", "0"]
-    
-    # Base hardware & filament settings (Bambu Lab A1 + Bambu PLA Basic)
-    cfg["printer_model"] = "Bambu Lab A1"
-    cfg["printer_settings_id"] = "Bambu Lab A1 0.4 nozzle"
-    cfg["print_compatible_printers"] = ["Bambu Lab A1 0.4 nozzle"]
-    cfg["default_filament_profile"] = ["Bambu PLA Basic @BBL A1"]
-    cfg["filament_settings_id"] = ["Bambu PLA Basic @BBL A1"]
-    cfg["filament_type"] = ["PLA"]
-    cfg["filament_vendor"] = ["Bambu Lab"]
-    cfg["filament_colour"] = ["#000000"]
-    cfg["default_filament_colour"] = ["#000000"]
-    cfg["filament_ids"] = ["GFA00"]
-    cfg["filament_self_index"] = ["1"]
-    cfg["filament_map"] = ["1"]
-    cfg["filament_volume_map"] = ["0"]
-    cfg["filament_is_support"] = ["0"]
-    cfg["curr_bed_type"] = "Textured PEI Plate"
-    cfg["textured_plate_temp"] = ["65"]
-    cfg["textured_plate_temp_initial_layer"] = ["65"]
-    cfg["nozzle_temperature"] = ["220"]
-    cfg["nozzle_temperature_initial_layer"] = ["220"]
-    cfg["initial_layer_print_height"] = "0.2"
-    cfg["seam_position"] = "back"
-    cfg["apply_scarf_seam_on_circles"] = "1"
-    cfg["scarf_seam_type"] = "contour_and_hole"
-    cfg["scarf_length"] = "15"
-    
-    # Support settings - MUST be string "1" for Bambu Studio to check the box
-    cfg["enable_support"] = "1"
-    cfg["support_type"] = "tree(auto)"
-    cfg["support_style"] = "tree_slim"
-    cfg["independent_support_layer_height"] = "1"
-    cfg["support_threshold_angle"] = "30"
-    
-    # Micro-tuned tree supports based on scale
-    if height <= 50.0:
-        cfg["tree_support_branch_diameter"] = "2.0"
-        cfg["tree_support_tip_diameter"] = "0.5"
-        cfg["support_top_z_distance"] = "0.16"
-        cfg["support_bottom_z_distance"] = "0.16"
-        cfg["support_object_xy_distance"] = "0.30"
-    else:
-        cfg["tree_support_branch_diameter"] = "3.0"
-        cfg["tree_support_tip_diameter"] = "0.8"
-        cfg["support_top_z_distance"] = "0.20"
-        cfg["support_bottom_z_distance"] = "0.20"
-        cfg["support_object_xy_distance"] = "0.45"
-
-    if mode == "crystal":
-        if height <= 50.0:
-            layer_height = "0.08"
-            preset_name = "0.08mm Extra Fine @BBL A1"
-            outer_wall_speed = "35"
-            inner_wall_speed = "80"
-            sparse_infill_speed = "120"
-            infill_density = "15%"
-            wall_loops = 4
-            category = "Miniature (< 50mm) - Ultra Fine Sharpness"
-        elif height <= 130.0:
-            layer_height = "0.12"
-            preset_name = "0.12mm High Quality @BBL A1"
-            outer_wall_speed = "45"
-            inner_wall_speed = "120"
-            sparse_infill_speed = "180"
-            infill_density = "15%"
-            wall_loops = 3
-            category = "Devotional Idol / Statue (50-130mm) - Crystal Clear"
-        else:
-            layer_height = "0.16"
-            preset_name = "0.16mm Optimal @BBL A1"
-            outer_wall_speed = "65"
-            inner_wall_speed = "150"
-            sparse_infill_speed = "220"
-            infill_density = "12%"
-            wall_loops = 3
-            category = "Large Statue (> 130mm) - Balanced Quality & Time"
-            
-        cfg["wall_generator"] = "arachne"
-        cfg["sparse_infill_pattern"] = "gyroid"
-        
-    elif mode == "mechanical":
-        layer_height = "0.20"
-        preset_name = "0.20mm Standard @BBL A1"
-        outer_wall_speed = "120"
-        inner_wall_speed = "180"
-        sparse_infill_speed = "220"
-        infill_density = "25%"
-        wall_loops = 4
-        category = "Mechanical / Snap-Fit Part - High Strength"
-        cfg["wall_generator"] = "classic"
-        cfg["sparse_infill_pattern"] = "gyroid"
-        cfg["top_shell_layers"] = "6"
-        cfg["bottom_shell_layers"] = "5"
-        
-    else:  # Standard / Fast
-        layer_height = "0.20"
-        preset_name = "0.20mm Standard @BBL A1"
-        outer_wall_speed = "150"
-        inner_wall_speed = "220"
-        sparse_infill_speed = "270"
-        infill_density = "15%"
-        wall_loops = 2
-        category = "Standard Quality - Everyday Fast Print"
-        cfg["wall_generator"] = "arachne"
-        cfg["sparse_infill_pattern"] = "cross_hatch"
-
-    cfg["print_settings_id"] = preset_name
-    cfg["default_print_profile"] = preset_name
-    cfg["layer_height"] = layer_height
-    cfg["outer_wall_speed"] = outer_wall_speed
-    cfg["inner_wall_speed"] = inner_wall_speed
-    cfg["sparse_infill_speed"] = sparse_infill_speed
-    cfg["sparse_infill_density"] = infill_density
-    cfg["wall_loops"] = wall_loops
-    
-    diff_keys = "enable_support;support_type;support_style;support_threshold_angle;layer_height;outer_wall_speed;inner_wall_speed;wall_generator;sparse_infill_pattern;wall_loops;seam_position;support_top_z_distance;support_object_xy_distance;"
-    cfg["different_settings_to_system"] = [diff_keys, "", ""]
-    
+    min_z = float(bounds[0][2])
     vol = (width * depth * height) / 1000.0 * 0.35
-    if hasattr(mesh, 'is_volume') and mesh.is_volume:
-        vol = mesh.volume / 1000.0
-        
-    est_weight_g = vol * 1.24 * 0.45  # PLA density 1.24, with shell/infill factor
-    est_cost_rs = est_weight_g * 1.20  # ~Rs 1200 per 1kg Bambu PLA spool
-    
-    # Rough time estimation
-    total_layers = int(height / float(layer_height))
-    est_hours = (total_layers * 11) / 3600.0 + 0.35  # Approx 11 sec per layer on A1
-    
-    analysis = {
+    is_vol_est = True
+    if hasattr(mesh, "is_volume") and mesh.is_volume and mesh.volume > 0:
+        vol = float(mesh.volume) / 1000.0
+        is_vol_est = False
+
+    has_oh = False
+    oh30 = oh45 = oh60 = 0.0
+    sa_cm2 = 0.0
+    try:
+        fn = mesh.face_normals
+        fa = mesh.area_faces
+        tri_max_z = mesh.triangles[:, :, 2].max(axis=1)
+        above_bed = tri_max_z > (min_z + 0.5)
+        tot = float(fa.sum())
+        if tot > 1e-6:
+            sa_cm2 = tot / 100.0
+            nz = fn[:, 2]
+            oh30 = float(fa[above_bed & (nz < -0.50)].sum()) / tot * 100.0
+            oh45 = float(fa[above_bed & (nz < -0.70710678)].sum()) / tot * 100.0
+            oh60 = float(fa[above_bed & (nz < -0.86602540)].sum()) / tot * 100.0
+            has_oh = True
+    except Exception:
+        pass
+
+    base_w, base_d, upper_narrow_ratio = width * 0.85, depth * 0.85, 1.0
+    try:
+        verts = mesh.vertices
+        h_total = max(1e-6, height)
+        b_mask = verts[:, 2] <= (min_z + h_total * 0.10)
+        if np.any(b_mask):
+            bv = verts[b_mask]
+            base_w = float(bv[:, 0].max() - bv[:, 0].min())
+            base_d = float(bv[:, 1].max() - bv[:, 1].min())
+        body_spans = []
+        upper_spans = []
+        for i in range(4, 19):
+            z0 = min_z + h_total * (i / 20.0)
+            z1 = min_z + h_total * ((i + 1) / 20.0)
+            m = (verts[:, 2] >= z0) & (verts[:, 2] < z1)
+            if np.any(m):
+                sv = verts[m]
+                span = float(max(sv[:, 0].max() - sv[:, 0].min(), sv[:, 1].max() - sv[:, 1].min()))
+                if i < 14:
+                    body_spans.append(span)
+                else:
+                    upper_spans.append(span)
+        if body_spans and upper_spans:
+            upper_narrow_ratio = min(1.0, min(upper_spans) / max(1e-3, float(np.median(body_spans))))
+    except Exception:
+        pass
+
+    return {
         "width": width,
         "depth": depth,
         "height": height,
-        "volume_cm3": vol,
-        "est_weight_g": max(1.0, est_weight_g),
-        "est_cost_rs": max(1.0, est_cost_rs),
-        "est_time_str": f"{int(est_hours)}h {int((est_hours % 1)*60)}m",
-        "category": category,
-        "preset_name": preset_name,
-        "layer_height": layer_height,
-        "wall_loops": wall_loops,
-        "infill": f"{infill_density} {cfg['sparse_infill_pattern'].capitalize()}",
-        "outer_wall_speed": f"{outer_wall_speed} mm/s",
-        "wall_generator": cfg["wall_generator"].capitalize()
+        "faces": int(len(mesh.faces)),
+        "vol_cm3": float(vol),
+        "is_volume_estimated": is_vol_est,
+        "surface_area_cm2": float(sa_cm2),
+        "has_overhang_data": has_oh,
+        "overhang_pct_30": float(oh30),
+        "overhang_pct_45": float(oh45),
+        "overhang_pct_60": float(oh60),
+        "base_width": float(base_w),
+        "base_depth": float(base_d),
+        "upper_narrow_ratio": float(upper_narrow_ratio),
     }
-    
+
+
+def analyze_and_optimize_settings(mesh, mode="crystal", nozzle="0.4", filament="pla_basic", ironing_mode="top"):
+    """
+    Uses shared Bambu Lab A1 engine (official A1 template, 0.4/0.2mm nozzle, ironing, smart recommendations).
+    """
+    meta = extract_mesh_meta(mesh)
+    cfg, summary = build_bambu_config(
+        meta["height"],
+        mode=mode,
+        filament=filament,
+        nozzle=nozzle,
+        support_mode="auto",
+        ironing_mode=ironing_mode,
+        meta=meta,
+        scale_factor=1.0,
+    )
+    p = summary["printability"]
+    analysis = {
+        "width": meta["width"],
+        "depth": meta["depth"],
+        "height": meta["height"],
+        "volume_cm3": meta["vol_cm3"],
+        "est_weight_g": p["est_weight_g"],
+        "est_cost_rs": p["est_cost_rs"],
+        "est_time_str": p["est_time_str"],
+        "category": f"A1 {nozzle}mm Nozzle ({mode.capitalize()})",
+        "preset_name": summary["preset_name"],
+        "layer_height": summary["layer_height"],
+        "wall_loops": summary["wall_loops"],
+        "infill": summary["infill"],
+        "outer_wall_speed": f"{summary['outer_wall_speed']} mm/s",
+        "wall_generator": summary["wall_generator"].capitalize(),
+        "support_summary": (f"{summary['support_style']} (Z={summary['top_z_distance']}mm, XY={summary['xy_distance']}mm)" if summary["enable_support"] else "Off"),
+        "recommended_nozzle": p["recommended_nozzle"],
+        "nozzle_reason": p["nozzle_reason"],
+        "nozzle_recommendation_level": p["nozzle_recommendation_level"],
+        "needs_brim": p["needs_brim"],
+        "brim_width": p["brim_width"],
+        "overhang_pct_45": p["overhang_pct_45"],
+        "nozzle_temp": summary["nozzle_temp"],
+        "bed_temp": summary["bed_temp"],
+        "ironing_type": summary["ironing_type"],
+        "ironing_flow": summary["ironing_flow"],
+    }
     return cfg, analysis
 
-def generate_bambu_3mf(input_file_path, output_3mf_path, mode="crystal", scale_factor=1.0):
+
+def generate_bambu_3mf(input_file_path, output_3mf_path, mode="crystal", scale_factor=1.0, nozzle="0.4", filament="pla_basic", ironing_mode="top"):
     """
-    Handles scaling, centering, and Bambu A1 project packaging for STL, 3MF, etc.
+    Handles scaling, centering, and official Bambu A1 project packaging for STL, 3MF, etc.
     """
     mesh = load_mesh_safe(input_file_path)
-    
+
     if abs(scale_factor - 1.0) > 1e-4:
         mesh.apply_scale(scale_factor)
-        
-    cfg, analysis = analyze_and_optimize_settings(mesh, mode)
-    
+
+    cfg, analysis = analyze_and_optimize_settings(mesh, mode=mode, nozzle=nozzle, filament=filament, ironing_mode=ironing_mode)
+    active_nozzle = 0.2 if str(nozzle).strip() == "0.2" else 0.4
+    active_color = cfg["filament_colour"][0] if isinstance(cfg.get("filament_colour"), list) else "#000000"
+
     is_3mf = input_file_path.lower().endswith(".3mf")
-    
+
     if is_3mf and abs(scale_factor - 1.0) <= 1e-4:
         plate_1_data = {
             "bed_type": "textured_plate",
-            "filament_colors": ["#000000"],
+            "filament_colors": [active_color],
             "filament_ids": [0],
             "first_extruder": 0,
-            "nozzle_diameter": 0.4
+            "nozzle_diameter": active_nozzle
         }
         with zipfile.ZipFile(input_file_path, 'r') as zin:
             existing_cfg = {}
@@ -301,10 +253,10 @@ def generate_bambu_3mf(input_file_path, output_3mf_path, mode="crystal", scale_f
 
         plate_1_data = {
             "bed_type": "textured_plate",
-            "filament_colors": ["#000000"],
+            "filament_colors": [active_color],
             "filament_ids": [0],
             "first_extruder": 0,
-            "nozzle_diameter": 0.4
+            "nozzle_diameter": active_nozzle
         }
 
         with zipfile.ZipFile(temp_base_3mf, 'r') as zin:
@@ -353,7 +305,10 @@ class BambuOptimizerApp:
         
         self.input_file = tk.StringVar()
         self.mode_var = tk.StringVar(value="crystal")
-        self.status_var = tk.StringVar(value="Ready. Select any STL or 3MF file to begin.")
+        self.nozzle_var = tk.StringVar(value="0.4")
+        self.filament_var = tk.StringVar(value="pla_basic")
+        self.ironing_var = tk.StringVar(value="top")
+        self.status_var = tk.StringVar(value="Ready. Select any STL, OBJ or 3MF file to begin.")
         
         self.orig_mesh = None
         self.current_scale = 1.0
@@ -441,6 +396,18 @@ class BambuOptimizerApp:
         
         rb3 = tk.Radiobutton(mode_card, text="⚡ Fast Draft (0.20mm Standard, Everyday Fast Prints)", variable=self.mode_var, value="standard", command=self.update_preview, bg="white", font=("Segoe UI", 9), fg="#333", selectcolor="white")
         rb3.pack(anchor="w", pady=2)
+
+        hw_row = tk.Frame(mode_card, bg="white")
+        hw_row.pack(fill="x", pady=(6, 0))
+        tk.Label(hw_row, text="Nozzle:", font=("Segoe UI", 9, "bold"), bg="white").pack(side="left", padx=(0, 4))
+        tk.Radiobutton(hw_row, text="0.4mm", variable=self.nozzle_var, value="0.4", command=self.update_preview, bg="white", font=("Segoe UI", 9), selectcolor="white").pack(side="left")
+        tk.Radiobutton(hw_row, text="0.2mm (Ultra-Fine)", variable=self.nozzle_var, value="0.2", command=self.update_preview, bg="white", font=("Segoe UI", 9), selectcolor="white").pack(side="left", padx=(4, 14))
+        tk.Label(hw_row, text="Filament:", font=("Segoe UI", 9, "bold"), bg="white").pack(side="left", padx=(0, 4))
+        tk.Radiobutton(hw_row, text="PLA Basic", variable=self.filament_var, value="pla_basic", command=self.update_preview, bg="white", font=("Segoe UI", 9), selectcolor="white").pack(side="left")
+        tk.Radiobutton(hw_row, text="PLA Silk+", variable=self.filament_var, value="pla_silk", command=self.update_preview, bg="white", font=("Segoe UI", 9), selectcolor="white").pack(side="left", padx=(4, 0))
+        tk.Checkbutton(hw_row, text="Ironing (Top)", variable=self.ironing_var, onvalue="top", offvalue="no ironing", command=self.update_preview, bg="white", font=("Segoe UI", 9, "bold"), fg="#008053", selectcolor="white").pack(side="right")
+
+        self.lbl_nozzle_rec = tk.Label(mode_card, text="", font=("Segoe UI", 8, "bold"), bg="#FEF3C7", fg="#92400E", justify="left", wraplength=600, anchor="w", padx=8, pady=4)
         
         # 4. Settings Preview & Cost Estimate Card
         self.settings_card = tk.LabelFrame(main_frame, text=" 4. Auto-Tuned Settings & Cost Estimate ", font=("Segoe UI", 10, "bold"), bg="white", fg="#2C3E50", padx=12, pady=8)
@@ -557,17 +524,32 @@ class BambuOptimizerApp:
         w, d, h = float(scaled_mesh.extents[0]), float(scaled_mesh.extents[1]), float(scaled_mesh.extents[2])
         self.lbl_active_dims.config(text=f"Active Print Size: Width: {w:.1f} mm  ×  Depth: {d:.1f} mm  ×  Height: {h:.1f} mm  (Scale: {self.current_scale*100:.1f}%)")
         
-        _, analysis = analyze_and_optimize_settings(scaled_mesh, self.mode_var.get())
+        _, analysis = analyze_and_optimize_settings(
+            scaled_mesh,
+            mode=self.mode_var.get(),
+            nozzle=self.nozzle_var.get(),
+            filament=self.filament_var.get(),
+            ironing_mode=self.ironing_var.get(),
+        )
         preview_text = (
-            f"• Category: {analysis['category']}\n"
+            f"• Category: {analysis['category']} | Overhang >45°: {analysis['overhang_pct_45']}%\n"
             f"• Preset: {analysis['preset_name']} (Layer Height: {analysis['layer_height']} mm)\n"
-            f"• Wall Generator: {analysis['wall_generator']} (Dynamic line width for facial details)\n"
-            f"• Outer Wall Speed: {analysis['outer_wall_speed']} (Zero surface vibration)\n"
-            f"• Infill Pattern: {analysis['infill']} (Zero nozzle cross-over collisions)\n"
-            f"• Wall Loops: {analysis['wall_loops']} perimeters | Support: Tree Slim Auto\n"
-            f"• Bed: 65°C Textured PEI Plate | Nozzle: 220°C Bambu PLA Basic"
+            f"• Wall Generator: {analysis['wall_generator']} | Thin Walls: ON | Avoid Crossing: ON\n"
+            f"• Outer Wall Speed: {analysis['outer_wall_speed']} | Wall Loops: {analysis['wall_loops']} | Ironing: {analysis['ironing_type']}\n"
+            f"• Infill: {analysis['infill']} | Support: {analysis['support_summary']}\n"
+            f"• Brim: {'outer_only ' + str(analysis['brim_width']) + 'mm' if analysis['needs_brim'] else 'auto_brim'} | "
+            f"Nozzle: {analysis['nozzle_temp']}°C | Bed: {analysis['bed_temp']}°C Textured PEI"
         )
         self.lbl_preview.config(text=preview_text)
+
+        if analysis["recommended_nozzle"] == "0.2" and self.nozzle_var.get() == "0.4":
+            self.lbl_nozzle_rec.config(
+                text=f"RECOMMENDED: Switch to 0.2mm Nozzle! {analysis['nozzle_reason']}",
+                bg="#FEF3C7", fg="#92400E"
+            )
+            self.lbl_nozzle_rec.pack(fill="x", pady=(6, 0))
+        else:
+            self.lbl_nozzle_rec.pack_forget()
         
         est_text = f"📊 Approx Estimates: Weight: ~{analysis['est_weight_g']:.1f}g  |  Material Cost: ~₹{analysis['est_cost_rs']:.0f}  |  Est Time: ~{analysis['est_time_str']}"
         self.lbl_estimate.config(text=est_text)
@@ -596,13 +578,18 @@ class BambuOptimizerApp:
         base_name = os.path.splitext(os.path.basename(path))[0]
         dir_name = os.path.dirname(path)
         mode = self.mode_var.get()
+        nozzle = self.nozzle_var.get()
+        filament = self.filament_var.get()
+        ironing_mode = self.ironing_var.get()
         scale_suffix = f"_{int(self.current_scale*100)}pct" if abs(self.current_scale - 1.0) > 1e-4 else ""
-        output_path = os.path.join(dir_name, f"{base_name}{scale_suffix}_BambuA1_{mode.capitalize()}_Optimized.3mf")
-        
+        noz_suffix = "_0.2mm" if nozzle == "0.2" else ""
+        iron_suffix = "_Ironed" if ironing_mode != "no ironing" else ""
+        output_path = os.path.join(dir_name, f"{base_name}{scale_suffix}{noz_suffix}{iron_suffix}_BambuA1_{mode.capitalize()}_Optimized.3mf")
+
         try:
-            self.status_var.set("Generating 1-click optimized 3MF...")
+            self.status_var.set("Generating 1-click optimized Bambu A1 3MF...")
             self.root.update_idletasks()
-            generate_bambu_3mf(path, output_path, mode, scale_factor=self.current_scale)
+            generate_bambu_3mf(path, output_path, mode=mode, scale_factor=self.current_scale, nozzle=nozzle, filament=filament, ironing_mode=ironing_mode)
             self.status_var.set(f"Done! Saved: {os.path.basename(output_path)}")
             return output_path
         except Exception as e:
@@ -615,9 +602,12 @@ if __name__ == "__main__":
         model_file = sys.argv[1]
         mode = sys.argv[2] if len(sys.argv) > 2 else "crystal"
         scale = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
-        out_file = os.path.splitext(model_file)[0] + f"_BambuA1_{mode.capitalize()}_Optimized.3mf"
-        print(f"Generating optimized 3MF for: {model_file} (Mode: {mode}, Scale: {scale})")
-        analysis = generate_bambu_3mf(model_file, out_file, mode, scale_factor=scale)
+        nozzle = sys.argv[4] if len(sys.argv) > 4 else "0.4"
+        filament = sys.argv[5] if len(sys.argv) > 5 else "pla_basic"
+        noz_suffix = "_0.2mm" if nozzle == "0.2" else ""
+        out_file = os.path.splitext(model_file)[0] + f"{noz_suffix}_BambuA1_{mode.capitalize()}_Optimized.3mf"
+        print(f"Generating optimized 3MF for: {model_file} (Mode: {mode}, Scale: {scale}, Nozzle: {nozzle}mm, Filament: {filament})")
+        analysis = generate_bambu_3mf(model_file, out_file, mode=mode, scale_factor=scale, nozzle=nozzle, filament=filament)
         print("Done! Output:", out_file)
         print("Analysis:", analysis)
         sys.exit(0)

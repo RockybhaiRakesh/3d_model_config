@@ -1680,405 +1680,964 @@ async def optimize_model(
 # ================= MODERN SAAS UI WITH LOGIN =================
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return """
-<!DOCTYPE html>
+    return """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bambu A1 Smart Cloud Optimizer | Blogo 3D Studio</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <title>Bambu Lab A1 Optimizer | Blogo Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    body { font-family: 'Plus Jakarta Sans', sans-serif; }
-    .glass-card { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(12px); }
+    :root {
+      --bg: #000000;
+      --bg-elevated: #0a0a0c;
+      --card: #101013;
+      --card-hover: #151519;
+      --card-active: #18181d;
+      --border: #232328;
+      --border-strong: #3a3a42;
+      --text: #fafafa;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #ffffff;
+      --accent-ink: #09090b;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.08);
+      --green-border: rgba(16, 185, 129, 0.35);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.09);
+      --amber-border: rgba(245, 158, 11, 0.42);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.09);
+      --red-border: rgba(239, 68, 68, 0.45);
+      --blue: #60a5fa;
+      --blue-bg: rgba(96, 165, 250, 0.08);
+      --blue-border: rgba(96, 165, 250, 0.35);
+      --radius: 12px;
+      --radius-lg: 16px;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      line-height: 1.5;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -12%, rgba(255, 255, 255, 0.07), transparent 60%);
+    }
+
+    .hidden { display: none !important; }
+    .mono { font-family: var(--mono); }
+
+    /* Header */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-title { font-size: 14px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); line-height: 1.2; }
+    .brand-sub { font-size: 11px; color: var(--text-muted); letter-spacing: 0.01em; }
+    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .pill-online { border-color: var(--green-border); background: var(--green-bg); color: #6ee7b7; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--border-strong); background: var(--card); }
+
+    /* Login */
+    .login-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 48px 20px; }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 36px 32px;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
+    }
+    .login-head { text-align: center; margin-bottom: 28px; }
+    .login-mark {
+      width: 46px;
+      height: 46px;
+      margin: 0 auto 16px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .login-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.025em; }
+    .login-head p { font-size: 13px; color: var(--text-muted); margin-top: 6px; }
+    .field { margin-bottom: 16px; }
+    .field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+      margin-bottom: 7px;
+    }
+    .input {
+      width: 100%;
+      background: #050506;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      padding: 10px 13px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .input:focus { border-color: #fafafa; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08); }
+    .btn-primary {
+      width: 100%;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn-primary:hover { background: #e4e4e7; }
+    .btn-primary:active { transform: translateY(1px); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .login-error {
+      margin-bottom: 16px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--red-border);
+      background: var(--red-bg);
+      color: #fca5a5;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+    }
+    .login-foot { margin-top: 22px; text-align: center; font-size: 11px; color: var(--text-muted); font-family: var(--mono); }
+
+    /* Main Container */
+    .main { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 40px 24px 56px; }
+
+    /* Hero Upload State */
+    .hero { max-width: 780px; margin: 18px auto 34px; text-align: center; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+    .hero h2 { font-size: clamp(28px, 4.4vw, 44px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.08; color: var(--text); }
+    .hero p { margin-top: 14px; font-size: 14px; color: var(--text-secondary); max-width: 600px; margin-left: auto; margin-right: auto; line-height: 1.6; }
+    .hero strong { color: var(--text); font-weight: 600; }
+
+    .dropzone {
+      max-width: 820px;
+      margin: 0 auto;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      background: var(--bg-elevated);
+      padding: 64px 28px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+    .dropzone:hover, .dropzone.drag { border-color: var(--text); background: var(--card); }
+    .drop-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 18px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .drop-title { font-size: 16px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+    .drop-sub { margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+    .drop-specs { margin-top: 24px; display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .spec-chip {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      background: #070709;
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+
+    .spinner {
+      width: 34px;
+      height: 34px;
+      border: 2px solid var(--border);
+      border-top-color: var(--text);
+      border-radius: 50%;
+      margin: 0 auto 14px;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Workspace */
+    .workspace { display: flex; flex-direction: column; gap: 18px; }
+
+    /* File Summary Bar */
+    .file-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px 22px;
+    }
+    .file-meta { min-width: 0; }
+    .file-name-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .type-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 5px;
+      background: var(--text);
+      color: var(--accent-ink);
+      letter-spacing: 0.04em;
+    }
+    .file-name { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); word-break: break-all; }
+    .file-sub { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text-secondary); font-family: var(--mono); }
+    .file-sub span.cost { color: #6ee7b7; }
+
+    /* Recommendation Banner */
+    .rec-banner {
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .rec-banner.amber { border-color: var(--amber-border); background: var(--amber-bg); }
+    .rec-banner.blue  { border-color: var(--blue-border);  background: var(--blue-bg); }
+    .rec-banner.green { border-color: var(--green-border); background: var(--green-bg); }
+    .rec-banner.red   { border-color: var(--red-border);   background: var(--red-bg); }
+    .rec-content { flex: 1; min-width: 240px; }
+    .rec-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .rec-title { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+    .rec-msg { font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+    .rec-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-rec {
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .btn-rec-amber { background: var(--amber); color: #09090b; }
+    .btn-rec-amber:hover { background: #fbbf24; }
+    .btn-rec-blue { background: var(--blue); color: #09090b; }
+    .btn-rec-blue:hover { background: #93c5fd; }
+    .btn-rec-red { background: var(--red); color: #ffffff; }
+    .btn-rec-red:hover { background: #f87171; }
+    .btn-rec-outline { background: #0a0a0c; color: var(--text); border-color: var(--border-strong); }
+    .btn-rec-outline:hover { background: var(--card-active); border-color: var(--text); }
+
+    /* Warnings Strip */
+    .warnings-box { display: flex; flex-direction: column; gap: 6px; }
+    .warn-item {
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      padding: 9px 13px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    .warn-item strong { color: var(--text); font-weight: 600; }
+    .warn-item.warn { border-color: var(--amber-border); background: var(--amber-bg); color: #fde68a; }
+    .warn-item.info { border-color: var(--blue-border); background: var(--blue-bg); color: #bfdbfe; }
+
+    /* 2-Column Studio Grid */
+    .studio-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .studio-grid { grid-template-columns: 1fr; }
+      .inspector-col { position: static !important; }
+    }
+
+    .config-col {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+    .section { padding: 20px 22px; border-bottom: 1px solid var(--border); }
+    .section:last-child { border-bottom: none; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 13px; }
+    .section-title { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+    .step-num {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      background: #070709;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .section-badge {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      background: #070709;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .section-badge.amber { color: #fcd34d; border-color: var(--amber-border); background: var(--amber-bg); }
+    .section-badge.green { color: #6ee7b7; border-color: var(--green-border); background: var(--green-bg); }
+    .section-badge.blue  { color: #93c5fd; border-color: var(--blue-border); background: var(--blue-bg); }
+
+    /* Option Cards */
+    .cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .cards-3, .cards-2 { grid-template-columns: 1fr; } }
+
+    .opt-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 14px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #070709;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .opt-card:hover { border-color: var(--border-strong); background: var(--card-hover); }
+    .opt-card.active { border-color: var(--text); background: var(--card-active); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+    .opt-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+    .opt-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .opt-name { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+    .opt-check {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .opt-card.active .opt-check { border-color: var(--text); background: var(--text); }
+    .opt-card.active .opt-check::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-ink); }
+    .opt-sub { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+    .opt-desc { font-size: 11px; color: var(--text-muted); line-height: 1.45; margin-top: 2px; }
+    .rec-tag {
+      display: inline-block;
+      margin-top: 4px;
+      align-self: flex-start;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--amber);
+      color: #09090b;
+    }
+    .rec-tag.blue { background: var(--blue); color: #09090b; }
+    .rec-tag.green { background: var(--green); color: #052e16; }
+
+    /* Filament Fine-Tune Bar */
+    .tune-bar {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #070709;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+    }
+    .tune-group { display: flex; align-items: center; gap: 8px; }
+    .tune-label { font-size: 11px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+    .num-input {
+      width: 72px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #000000;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+    .num-input:focus { border-color: var(--text); }
+    .swatches { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .swatch:hover { transform: scale(1.12); border-color: var(--text); }
+    .color-picker {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: #000000;
+      padding: 1px;
+      cursor: pointer;
+    }
+
+    /* Scale Controls */
+    .scale-presets { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+    .btn-chip {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #070709;
+      color: var(--text-secondary);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-chip:hover { color: var(--text); border-color: var(--border-strong); background: var(--card-active); }
+    .btn-chip.accent { border-color: var(--amber-border); background: var(--amber-bg); color: #fcd34d; }
+    .btn-chip.accent:hover { border-color: var(--amber); color: #ffffff; }
+    .height-row { display: flex; align-items: center; gap: 8px; max-width: 300px; }
+    .height-wrap { position: relative; flex: 1; }
+    .height-wrap .input { padding-right: 78px; font-family: var(--mono); font-weight: 600; font-size: 12.5px; }
+    .height-unit { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 10.5px; color: var(--text-muted); pointer-events: none; }
+    .btn-set {
+      padding: 10px 16px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--card-active);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-set:hover { background: var(--text); color: var(--accent-ink); border-color: var(--text); }
+
+    /* Selects */
+    .select-label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin-bottom: 6px; }
+    .select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #070709;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .select:focus { border-color: var(--text); }
+    .field-note { margin-top: 6px; font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+
+    /* Sticky Inspector Column */
+    .inspector-col { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 14px; }
+    .panel { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; }
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .stat-box { border: 1px solid var(--border); background: #070709; border-radius: 9px; padding: 11px 12px; }
+    .stat-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .stat-val { margin-top: 4px; font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: -0.02em; }
+    .kv-list { display: flex; flex-direction: column; }
+    .kv-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #1a1a1f; font-size: 11.5px; }
+    .kv-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .kv-k { color: var(--text-muted); flex-shrink: 0; }
+    .kv-v { color: var(--text); font-family: var(--mono); font-weight: 500; text-align: right; word-break: break-word; }
+    .kv-v.ok { color: #6ee7b7; }
+    .kv-v.warn { color: #fcd34d; }
+
+    .cta-panel { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px; }
+    .btn-download { padding: 14px 20px; font-size: 13.5px; border-radius: 10px; }
+    .cta-note { margin-top: 10px; text-align: center; font-size: 11px; color: var(--text-muted); line-height: 1.45; }
+    .protections { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .prot-tag {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: #6ee7b7;
+      border: 1px solid var(--green-border);
+      background: var(--green-bg);
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+
+    /* Footer */
+    .footer { border-top: 1px solid var(--border); background: #000000; padding: 18px 24px; font-size: 11px; color: var(--text-muted); }
+    .footer-inner { max-width: 1240px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .footer-tags { display: flex; flex-wrap: wrap; gap: 14px; font-family: var(--mono); font-size: 10.5px; }
   </style>
 </head>
-<body class="bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 min-h-screen text-slate-800 flex flex-col justify-between">
+<body>
 
-  <!-- Header -->
-  <header class="border-b border-teal-500/20 bg-slate-950/70 backdrop-blur sticky top-0 z-50">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-400 flex items-center justify-center text-white font-extrabold shadow-lg shadow-teal-500/30 text-xl">
-          ⚡
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/>
+            <path d="M3 7l9 5 9-5"/>
+            <path d="M12 22V12"/>
+          </svg>
         </div>
         <div>
-          <h1 class="text-white font-bold text-lg leading-tight">Bambu A1 Smart Optimizer</h1>
-          <p class="text-teal-400 text-xs font-medium">Blogo Studio &bull; Private Production Engine</p>
+          <div class="brand-title">Bambu Lab A1 Optimizer</div>
+          <div class="brand-sub">Blogo 3D Studio &middot; Streaming Engine v4.0</div>
         </div>
       </div>
-      <div class="flex items-center space-x-3">
-        <div id="auth-status-bar" class="hidden flex items-center space-x-3">
-          <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            🟢 Online (A1 Calibrated)
-          </span>
-          <span class="text-xs text-slate-300 bg-slate-800/80 px-2.5 py-1 rounded-md border border-slate-700">
-            👤 <span id="logged-username" class="font-bold text-teal-300">blogo</span>
-          </span>
-          <button onclick="handleLogout()" class="text-xs text-rose-300 hover:text-white bg-rose-500/20 hover:bg-rose-600 px-2.5 py-1 rounded-md border border-rose-500/30 transition">
-            Logout
-          </button>
+
+      <div class="header-right">
+        <div id="auth-status-bar" class="hidden" style="display:flex;align-items:center;gap:8px;">
+          <span class="pill pill-online"><span class="dot"></span>A1 Calibrated</span>
+          <span class="pill mono" id="logged-username">blogo</span>
+          <button type="button" onclick="handleLogout()" class="btn-ghost">Logout</button>
         </div>
-        <div id="auth-login-pill" class="flex items-center space-x-2">
-          <span class="text-xs text-amber-300 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/30">
-            🔒 Private Access
-          </span>
+        <div id="auth-login-pill">
+          <span class="pill">Private Access</span>
         </div>
       </div>
     </div>
   </header>
 
-  <!-- LOGIN SECTION (Shown when not authenticated) -->
-  <div id="login-section" class="flex-grow flex items-center justify-center px-4 py-12">
-    <div class="w-full max-w-md bg-slate-950/80 border border-teal-500/30 backdrop-blur-xl rounded-3xl p-8 shadow-2xl shadow-teal-950/80">
-      <div class="text-center mb-6">
-        <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-teal-500 to-emerald-400 mx-auto flex items-center justify-center text-white text-3xl font-black shadow-lg shadow-teal-500/40 mb-3">
-          ⚡
+  <div id="login-section" class="login-wrap">
+    <div class="login-card">
+      <div class="login-head">
+        <div class="login-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/>
+            <path d="M3 7l9 5 9-5"/>
+            <path d="M12 22V12"/>
+          </svg>
         </div>
-        <h2 class="text-2xl font-black text-white">Blogo 3D Studio</h2>
-        <p class="text-sm text-slate-400 mt-1">Sign in to access Bambu A1 Cloud Optimizer</p>
+        <h2>Blogo 3D Studio</h2>
+        <p>Sign in to open the Bambu Lab A1 Optimizer</p>
       </div>
 
-      <div id="login-error" class="hidden mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-semibold text-center">
-      </div>
+      <div id="login-error" class="login-error hidden"></div>
 
-      <form onsubmit="handleLogin(event)" class="space-y-4">
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">Username</label>
-          <div class="relative">
-            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 text-sm">👤</span>
-            <input type="text" id="login-username" value="blogo" required
-              class="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition"
-              placeholder="Enter username" />
-          </div>
+      <form onsubmit="handleLogin(event)">
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" value="blogo" required class="input" placeholder="Enter username" autocomplete="username">
         </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">Password</label>
-          <div class="relative">
-            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 text-sm">🔑</span>
-            <input type="password" id="login-password" required
-              class="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition"
-              placeholder="Enter password" />
-          </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" required class="input" placeholder="Enter password" autocomplete="current-password">
         </div>
-
-        <button type="submit" id="login-btn"
-          class="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-white font-bold text-sm shadow-lg shadow-teal-500/30 transition transform hover:-translate-y-0.5 active:translate-y-0">
-          Sign In
-        </button>
+        <button type="submit" id="login-btn" class="btn-primary" style="margin-top:6px;">Sign In</button>
       </form>
 
-      <div class="mt-6 text-center text-slate-500 text-xs">
-        Bambu Lab A1 Official Compatible 3MF Engine &bull; Streaming v4.0 (0.4 / 0.2 Nozzle &bull; Smart Printability)
-      </div>
+      <div class="login-foot">Bambu Lab A1 &middot; 256&times;256&times;256 &middot; 0.4 / 0.2 Nozzle</div>
     </div>
   </div>
 
-  <!-- MAIN APP CONTAINER (Shown when authenticated) -->
-  <main id="app-section" class="hidden max-w-5xl mx-auto px-4 py-8 flex-grow w-full">
-    
-    <!-- Hero Banner -->
-    <div class="text-center mb-8">
-      <div class="inline-block px-4 py-1.5 rounded-full bg-teal-500/10 border border-teal-500/20 text-teal-300 text-xs font-semibold mb-3">
-        ✨ 1-Click Zero Failure 3MF Generation for Bambu Lab A1
-      </div>
-      <h2 class="text-3xl md:text-4xl font-extrabold text-white tracking-tight">
-        Drop Your Model. Download Ready-To-Print 3MF.
-      </h2>
-      <p class="text-slate-400 text-sm mt-2 max-w-2xl mx-auto">
-        Official <b>Bambu Lab A1 (256&times;256&times;256)</b> engine with smart geometry checks, <b>0.4mm / 0.2mm nozzle recommendations</b>, <b>thin-wall &amp; fragile-detail protection</b>, auto <b>Tree Slim / Hybrid supports</b>, and <b>anti-tip brim</b>.
-      </p>
-    </div>
+  <main id="app-section" class="main hidden">
 
-    <!-- Drag & Drop Upload Zone -->
-    <div id="drop-zone" class="border-2 border-dashed border-teal-500/40 hover:border-teal-400 bg-slate-900/40 hover:bg-slate-900/70 rounded-3xl p-10 text-center cursor-pointer transition-all duration-200 shadow-xl backdrop-blur-md mb-8">
-      <input type="file" id="file-input" class="hidden" accept=".stl,.3mf,.obj" onchange="handleFileSelect(event)">
-      
-      <div id="upload-prompt" class="space-y-4">
-        <div class="w-20 h-20 bg-teal-500/10 border border-teal-500/20 rounded-2xl flex items-center justify-center mx-auto text-4xl text-teal-400">
-          📥
-        </div>
-        <div>
-          <p class="text-lg font-bold text-white">Drag & drop your STL / 3MF / OBJ file here</p>
-          <p class="text-xs text-slate-400 mt-1">or click to browse from your computer (Up to 150MB)</p>
-        </div>
-        <div class="flex items-center justify-center space-x-2 text-xs text-teal-400/80 font-medium pt-2">
-          <span>✓ Devotional Idols</span>
-          <span>&bull;</span>
-          <span>✓ Miniatures</span>
-          <span>&bull;</span>
-          <span>✓ Mechanical Parts</span>
-        </div>
-      </div>
-
-      <!-- Loading Spinner -->
-      <div id="upload-loading" class="hidden py-8 space-y-4">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-teal-400 mx-auto"></div>
-        <p class="text-sm font-semibold text-teal-300" id="loading-status">Analyzing geometry & computing dimensions...</p>
-      </div>
-    </div>
-
-    <!-- Optimization Panel (Hidden until uploaded) -->
-    <div id="optimizer-panel" class="hidden glass-card rounded-3xl p-6 md:p-8 shadow-2xl border border-white/40 space-y-6">
-      
-      <!-- Model Summary -->
-      <div class="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-slate-200/80 gap-4">
-        <div>
-          <div class="flex items-center space-x-2">
-            <span class="px-2.5 py-1 bg-teal-100 text-teal-800 text-xs font-bold rounded-md uppercase" id="badge-filetype">STL</span>
-            <h3 class="text-xl font-extrabold text-slate-800" id="filename-display">lord_ayyappan.stl</h3>
-          </div>
-          <p class="text-xs text-slate-500 mt-1" id="dims-display">Active Dimensions: Width: 0mm | Depth: 0mm | Height: 0mm</p>
-          <p class="text-xs font-semibold text-emerald-600 mt-0.5" id="cost-display">Est Material: ~0g | Est Cost: ₹0</p>
-        </div>
-
-        <button onclick="resetUpload()" class="text-xs font-bold text-slate-500 hover:text-slate-800 underline self-start md:self-center">
-          ✕ Change File
-        </button>
-      </div>
-
-      <!-- Smart Printability & Nozzle Recommendation Banner -->
-      <div id="recommendation-banner" class="hidden rounded-2xl p-4 border-2 transition-all">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2">
-              <span id="rec-icon" class="text-lg">💡</span>
-              <span id="rec-title" class="text-sm font-black">Nozzle Recommendation</span>
-            </div>
-            <p id="rec-message" class="text-xs font-medium leading-relaxed"></p>
-          </div>
-          <div id="rec-actions" class="flex flex-wrap gap-2 shrink-0"></div>
-        </div>
-      </div>
-
-      <!-- Geometry Health Chips -->
-      <div id="health-chips" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-          <div class="text-[10px] font-bold uppercase text-slate-400">Detail Score</div>
-          <div class="text-sm font-black text-slate-800" id="chip-detail">-</div>
-        </div>
-        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-          <div class="text-[10px] font-bold uppercase text-slate-400">Overhang &gt;45&deg;</div>
-          <div class="text-sm font-black text-slate-800" id="chip-overhang">-</div>
-        </div>
-        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-          <div class="text-[10px] font-bold uppercase text-slate-400">Stability (H/Base)</div>
-          <div class="text-sm font-black text-slate-800" id="chip-stability">-</div>
-        </div>
-        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-          <div class="text-[10px] font-bold uppercase text-slate-400">Est Print Time</div>
-          <div class="text-sm font-black text-slate-800" id="chip-time">-</div>
-        </div>
-        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 col-span-2 sm:col-span-1">
-          <div class="text-[10px] font-bold uppercase text-slate-400">Auto Brim</div>
-          <div class="text-sm font-black text-slate-800" id="chip-brim">-</div>
-        </div>
-      </div>
-
-      <!-- Dynamic Printability Warnings -->
-      <div id="warnings-box" class="hidden space-y-1.5"></div>
-
-      <!-- Slicing Mode Selection -->
-      <div>
-        <label class="block text-sm font-bold text-slate-800 mb-2">1. Select Print Precision Mode</label>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          
-          <label id="mode-card-crystal" onclick="selectModeCard('crystal')" class="relative flex flex-col p-4 border-2 border-teal-500 bg-teal-50/40 rounded-2xl cursor-pointer hover:bg-teal-50/70 transition">
-            <input type="radio" name="mode" value="crystal" checked class="absolute top-4 right-4 text-teal-600 focus:ring-teal-500">
-            <span class="text-sm font-black text-slate-800">👑 Crystal Devotional</span>
-            <span class="text-xs text-teal-700 font-semibold mt-0.5">Ultra Sharp Face & Hand Details</span>
-            <span class="text-[11px] text-slate-500 mt-2">Adaptive 0.08mm - 0.12mm layers, 35mm/s outer wall, Arachne engine.</span>
-          </label>
-
-          <label id="mode-card-mechanical" onclick="selectModeCard('mechanical')" class="relative flex flex-col p-4 border-2 border-slate-200 bg-white rounded-2xl cursor-pointer hover:bg-slate-50 transition">
-            <input type="radio" name="mode" value="mechanical" class="absolute top-4 right-4 text-teal-600 focus:ring-teal-500">
-            <span class="text-sm font-black text-slate-800">⚙️ Mechanical / Strong</span>
-            <span class="text-xs text-indigo-700 font-semibold mt-0.5">High Strength & Fast</span>
-            <span class="text-[11px] text-slate-500 mt-2">0.20mm layers, 4 walls, 25% gyroid infill, 6 top/bottom shells.</span>
-          </label>
-
-          <label id="mode-card-standard" onclick="selectModeCard('standard')" class="relative flex flex-col p-4 border-2 border-slate-200 bg-white rounded-2xl cursor-pointer hover:bg-slate-50 transition">
-            <input type="radio" name="mode" value="standard" class="absolute top-4 right-4 text-teal-600 focus:ring-teal-500">
-            <span class="text-sm font-black text-slate-800">⚡ Standard Speed</span>
-            <span class="text-xs text-amber-700 font-semibold mt-0.5">Everyday Prototyping</span>
-            <span class="text-[11px] text-slate-500 mt-2">0.20mm layers, standard walls, 15% infill, optimized high-speed.</span>
-          </label>
-
-        </div>
-      </div>
-
-      <!-- Nozzle Size Selection (0.4mm vs 0.2mm with Live Recommendation) -->
-      <div>
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <label class="text-sm font-bold text-slate-800">2. Select Nozzle Size (Bambu Lab A1)</label>
-          <span id="nozzle-live-badge" class="text-[11px] font-bold text-teal-800 bg-teal-100 border border-teal-200 px-2.5 py-0.5 rounded-full">
-            0.4mm Nozzle Active
-          </span>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <label id="noz-card-0.4" onclick="selectNozzle('0.4')" class="relative flex flex-col p-4 border-2 border-teal-500 bg-teal-50/40 rounded-2xl cursor-pointer hover:bg-teal-50/70 transition">
-            <input type="radio" name="nozzle" value="0.4" checked class="absolute top-4 right-4 text-teal-600 focus:ring-teal-500">
-            <div class="flex items-center gap-2 pr-6">
-              <span class="text-sm font-black text-slate-800">🔧 0.4mm Nozzle (Standard)</span>
-              <span id="noz-badge-0.4" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500 text-white">RECOMMENDED</span>
-            </div>
-            <span class="text-xs text-teal-700 font-semibold mt-0.5">0.08–0.20mm layers &bull; Fast &amp; Strong</span>
-            <span class="text-[11px] text-slate-500 mt-1.5">Best for statues &gt;60mm, everyday parts, and mechanical strength.</span>
-          </label>
-
-          <label id="noz-card-0.2" onclick="selectNozzle('0.2')" class="relative flex flex-col p-4 border-2 border-slate-200 bg-white rounded-2xl cursor-pointer hover:bg-indigo-50/50 transition">
-            <input type="radio" name="nozzle" value="0.2" class="absolute top-4 right-4 text-indigo-600 focus:ring-indigo-500">
-            <div class="flex items-center gap-2 pr-6">
-              <span class="text-sm font-black text-slate-800">🔬 0.2mm Nozzle (Ultra-Fine)</span>
-              <span id="noz-badge-0.2" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">RECOMMENDED</span>
-            </div>
-            <span class="text-xs text-indigo-700 font-semibold mt-0.5">0.06–0.12mm layers &bull; 0.22mm Line Width &bull; 2 mm&sup3;/s Flow</span>
-            <span class="text-[11px] text-slate-500 mt-1.5">Best for small idols (&le;60mm), faces, fingers, Vel/spears, and sharp ornaments.</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Filament Material Selection -->
-      <div>
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <label class="text-sm font-bold text-slate-800">3. Select Filament Material (1.75mm)</label>
-          <span id="filament-live-badge" class="text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
-            PLA Basic &bull; 220°C Nozzle &bull; 65°C Bed &bull; 21 mm³/s Flow
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-          <label id="fil-card-pla_basic" onclick="selectFilament('pla_basic')" class="relative flex flex-col p-4 border-2 border-teal-500 bg-teal-50/40 rounded-2xl cursor-pointer hover:bg-teal-50/70 transition">
-            <input type="radio" name="filament" value="pla_basic" checked class="absolute top-4 right-4 text-teal-600 focus:ring-teal-500">
-            <span class="text-sm font-black text-slate-800">⬛ PLA Basic / Matte</span>
-            <span class="text-xs text-teal-700 font-semibold mt-0.5">Bambu PLA Basic @BBL A1 &bull; 1.75mm</span>
-            <span class="text-[11px] text-slate-500 mt-1.5">220°C nozzle, 65°C PEI bed, 21 mm³/s flow, standard high-speed cooling.</span>
-          </label>
-
-          <label id="fil-card-pla_silk" onclick="selectFilament('pla_silk')" class="relative flex flex-col p-4 border-2 border-slate-200 bg-white rounded-2xl cursor-pointer hover:bg-amber-50/50 transition">
-            <input type="radio" name="filament" value="pla_silk" class="absolute top-4 right-4 text-amber-500 focus:ring-amber-500">
-            <span class="text-sm font-black text-slate-800">✨ PLA Silk / Silk+ (Gold / Metallic)</span>
-            <span class="text-xs text-amber-700 font-semibold mt-0.5">Mirror-Gloss Finish &bull; 1.75mm &bull; 200–220°C</span>
-            <span class="text-[11px] text-slate-500 mt-1.5">215°C gloss sweet-spot, 60°C bed, 40mm/s shiny outer wall, 2000 accel, 8 mm³/s flow.</span>
-          </label>
-        </div>
-
-        <!-- Spool Temp & Color Fine-Tune Bar -->
-        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex flex-wrap items-center gap-4">
-          <div class="flex items-center space-x-2">
-            <label for="nozzle-temp-input" class="text-xs font-bold text-slate-600">🌡️ Nozzle (°C):</label>
-            <input type="number" id="nozzle-temp-input" value="220" min="185" max="260" oninput="updateFilamentBadge()"
-              class="w-20 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 focus:outline-none focus:border-teal-500">
-          </div>
-
-          <div class="flex items-center space-x-2">
-            <label for="bed-temp-input" class="text-xs font-bold text-slate-600">🔥 Bed (°C):</label>
-            <input type="number" id="bed-temp-input" value="65" min="35" max="90" oninput="updateFilamentBadge()"
-              class="w-20 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 focus:outline-none focus:border-teal-500">
-          </div>
-
-          <div class="flex items-center space-x-2">
-            <span class="text-xs font-bold text-slate-600">🎨 Color:</span>
-            <div class="flex items-center space-x-1.5">
-              <button type="button" onclick="setFilamentColor('#D4AF37')" title="Silk Gold" class="w-6 h-6 rounded-full border-2 border-slate-300 shadow-sm hover:scale-110 transition" style="background: linear-gradient(135deg, #F6E27A, #D4AF37, #AA7C11);"></button>
-              <button type="button" onclick="setFilamentColor('#FFD700')" title="Yellow Silk Gold" class="w-6 h-6 rounded-full border-2 border-slate-300 shadow-sm hover:scale-110 transition" style="background: #FFD700;"></button>
-              <button type="button" onclick="setFilamentColor('#000000')" title="Black" class="w-6 h-6 rounded-full border-2 border-slate-300 shadow-sm hover:scale-110 transition" style="background: #111111;"></button>
-              <button type="button" onclick="setFilamentColor('#FFFFFF')" title="White" class="w-6 h-6 rounded-full border-2 border-slate-300 shadow-sm hover:scale-110 transition" style="background: #FFFFFF;"></button>
-              <button type="button" onclick="setFilamentColor('#B87333')" title="Copper Silk" class="w-6 h-6 rounded-full border-2 border-slate-300 shadow-sm hover:scale-110 transition" style="background: #B87333;"></button>
-              <button type="button" onclick="setFilamentColor('#C0C0C0')" title="Silver Silk" class="w-6 h-6 rounded-full border-2 border-slate-300 shadow-sm hover:scale-110 transition" style="background: #C0C0C0;"></button>
-              <input type="color" id="filament-color-input" value="#000000" oninput="updateFilamentBadge()" title="Custom Color"
-                class="w-7 h-7 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5">
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Scaling Tools -->
-      <div>
-        <div class="flex items-center justify-between mb-2">
-          <label class="text-sm font-bold text-slate-800">4. Adjust Idol Height &amp; Scale</label>
-          <span class="text-xs font-bold text-teal-700 bg-teal-100 px-2.5 py-0.5 rounded-full" id="active-scale-badge">100% Scale</span>
-        </div>
-        
-        <div class="flex flex-wrap items-center gap-2 mb-3">
-          <button onclick="setScale(1.0)" class="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700">Original (100%)</button>
-          <button onclick="setScale(0.8)" class="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700">80%</button>
-          <button onclick="setScale(0.6)" class="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700">60%</button>
-          <button onclick="setScale(0.5)" class="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700">50% Pocket Idol</button>
-          <button onclick="fitBed()" class="px-3 py-1.5 text-xs font-bold bg-amber-100 hover:bg-amber-200 rounded-lg text-amber-800">Fit Max Bed (220mm)</button>
-        </div>
-
-        <div class="flex items-center space-x-3 max-w-sm">
-          <div class="relative flex-grow">
-            <input type="number" id="height-input" step="1.0" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:border-teal-500" placeholder="Target Height">
-            <span class="absolute right-3 top-2 text-xs font-semibold text-slate-400">mm Height</span>
-          </div>
-          <button onclick="applyHeight()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl transition">
-            Set
-          </button>
-        </div>
-      </div>
-
-      <!-- Support Strategy, Ironing & Active Calibration Preview -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-        <div class="space-y-3">
-          <div>
-            <label for="support-mode-select" class="block text-sm font-bold text-slate-800 mb-1.5">5. Support Strategy</label>
-            <select id="support-mode-select" onchange="scheduleEvaluate()" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500">
-              <option value="auto" selected>🤖 Auto Smart Support (Recommended)</option>
-              <option value="tree_slim">🌿 Force Tree Slim (Delicate / Easy Release)</option>
-              <option value="tree_hybrid">🌳 Force Tree Hybrid (Heavy Overhangs / Strong)</option>
-              <option value="none">🚫 No Supports (Flat / Self-Supporting Models)</option>
-            </select>
-            <p class="text-[11px] text-slate-500 mt-1" id="support-reason-text">Small overhangs are always protected (never dropped).</p>
-          </div>
-
-          <div>
-            <label for="ironing-mode-select" class="block text-sm font-bold text-slate-800 mb-1.5">6. Ironing (Glass-Smooth Flat Surfaces)</label>
-            <select id="ironing-mode-select" onchange="scheduleEvaluate()" class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500">
-              <option value="top" selected>✨ All Top Surfaces (Best for Idol Pedestals &amp; Flat Steps)</option>
-              <option value="topmost">⚡ Topmost Surface Only (Faster)</option>
-              <option value="no ironing">🚫 Off (No Ironing)</option>
-            </select>
-            <p class="text-[11px] text-slate-500 mt-1">Smooths flat horizontal tops (30mm/s, 15–20% flow). Vertical curves stay untouched.</p>
-          </div>
-        </div>
-
-        <div class="bg-slate-900 text-slate-100 rounded-2xl p-4 text-[11px] space-y-1.5 flex flex-col justify-center">
-          <div class="font-extrabold text-teal-300 uppercase tracking-wider text-[10px]">Active A1 Calibration Summary</div>
-          <div id="live-summary-line1" class="text-slate-200">Preset: -</div>
-          <div id="live-summary-line2" class="text-slate-300">Support: -</div>
-          <div id="live-summary-line-iron" class="text-amber-300 font-semibold">Ironing: -</div>
-          <div id="live-summary-line3" class="text-emerald-300 font-semibold">Thin Walls ON &bull; Avoid Crossing ON &bull; Slope Z-Hop &bull; Small Overhang Protected</div>
-        </div>
-      </div>
-
-      <!-- Action Button -->
-      <div class="pt-4 border-t border-slate-200">
-        <button id="download-btn" onclick="downloadOptimized3MF()" class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-teal-500 via-emerald-500 to-teal-600 hover:from-teal-400 hover:to-emerald-400 text-white font-extrabold text-base shadow-xl shadow-teal-500/30 flex items-center justify-center space-x-2 transition transform hover:-translate-y-0.5 active:translate-y-0">
-          <span>🚀 Generate & Download 1-Click Bambu 3MF</span>
-        </button>
-        <p class="text-center text-xs text-slate-500 mt-2 font-medium">
-          Directly opens in Bambu Studio / OrcaSlicer without geometry or configuration warnings.
+    <div id="upload-stage">
+      <div class="hero">
+        <div class="eyebrow">Official Bambu Lab A1 Profile &middot; Zero-Config Slicing</div>
+        <h2>Drop your 3D model.<br>Export a ready-to-print 3MF.</h2>
+        <p>
+          Low-RAM streaming analysis for <strong>STL, 3MF &amp; OBJ</strong> files with automatic
+          <strong>0.2mm / 0.4mm nozzle recommendations</strong>, fragile-detail protection,
+          calibrated supports, anti-tip brim, and top-surface ironing.
         </p>
       </div>
 
+      <div id="drop-zone" class="dropzone">
+        <input type="file" id="file-input" class="hidden" accept=".stl,.3mf,.obj" onchange="handleFileSelect(event)">
+
+        <div id="upload-prompt">
+          <div class="drop-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="drop-title">Drag &amp; drop your STL, 3MF, or OBJ file</div>
+          <div class="drop-sub">or click to browse from your computer &middot; up to 150 MB</div>
+          <div class="drop-specs">
+            <span class="spec-chip">Devotional Idols</span>
+            <span class="spec-chip">Miniatures</span>
+            <span class="spec-chip">Painted 3MF Preserved</span>
+            <span class="spec-chip">Mechanical Parts</span>
+          </div>
+        </div>
+
+        <div id="upload-loading" class="hidden">
+          <div class="spinner"></div>
+          <div class="drop-title" id="loading-status">Analyzing geometry &amp; printability...</div>
+          <div class="drop-sub">Streaming vertices, overhang profile, stability ratio &amp; nozzle match</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="optimizer-panel" class="workspace hidden">
+
+      <div class="file-bar">
+        <div class="file-meta">
+          <div class="file-name-row">
+            <span class="type-badge" id="badge-filetype">STL</span>
+            <span class="file-name" id="filename-display">model.stl</span>
+          </div>
+          <div class="file-sub">
+            <span id="dims-display">W 0.0 &times; D 0.0 &times; H 0.0 mm</span>
+            <span id="faces-display">0 faces</span>
+            <span class="cost" id="cost-display">Est ~0g &middot; ~&#8377;0 &middot; ~0m</span>
+          </div>
+        </div>
+        <button type="button" onclick="resetUpload()" class="btn-ghost">Change File</button>
+      </div>
+
+      <div id="recommendation-banner" class="rec-banner hidden">
+        <div class="rec-content">
+          <div class="rec-title-row">
+            <span id="rec-icon" aria-hidden="true"></span>
+            <span id="rec-title" class="rec-title">Nozzle Recommendation</span>
+          </div>
+          <p id="rec-message" class="rec-msg"></p>
+        </div>
+        <div id="rec-actions" class="rec-actions"></div>
+      </div>
+
+      <div id="warnings-box" class="warnings-box hidden"></div>
+
+      <div class="studio-grid">
+
+        <div class="config-col">
+
+          <div class="section">
+            <div class="section-head">
+              <div class="section-title"><span class="step-num">01</span>Print Precision Mode</div>
+            </div>
+            <div class="cards-3">
+              <label id="mode-card-crystal" class="opt-card active" onclick="selectModeCard('crystal')">
+                <input type="radio" name="mode" value="crystal" checked>
+                <div class="opt-top"><span class="opt-name">Crystal Detail</span><span class="opt-check"></span></div>
+                <span class="opt-sub">Idols, Faces &amp; Miniatures</span>
+                <span class="opt-desc">Adaptive 0.06&ndash;0.16mm layers, Arachne walls, slow outer perimeter, Gyroid infill.</span>
+              </label>
+
+              <label id="mode-card-mechanical" class="opt-card" onclick="selectModeCard('mechanical')">
+                <input type="radio" name="mode" value="mechanical">
+                <div class="opt-top"><span class="opt-name">Mechanical</span><span class="opt-check"></span></div>
+                <span class="opt-sub">High Structural Strength</span>
+                <span class="opt-desc">0.20mm layers, 4 wall loops, 25% Gyroid infill, 6 top / 5 bottom shells.</span>
+              </label>
+
+              <label id="mode-card-standard" class="opt-card" onclick="selectModeCard('standard')">
+                <input type="radio" name="mode" value="standard">
+                <div class="opt-top"><span class="opt-name">Standard Fast</span><span class="opt-check"></span></div>
+                <span class="opt-sub">Everyday Prototyping</span>
+                <span class="opt-desc">0.20mm layers, 2 walls, 15% Cross Hatch infill, balanced high speed.</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <div class="section-title"><span class="step-num">02</span>Nozzle Diameter</div>
+              <span id="nozzle-live-badge" class="section-badge">0.4mm Active</span>
+            </div>
+            <div class="cards-2">
+              <label id="noz-card-0.4" class="opt-card active" onclick="selectNozzle('0.4')">
+                <input type="radio" name="nozzle" value="0.4" checked>
+                <div class="opt-top"><span class="opt-name">0.4mm Nozzle</span><span class="opt-check"></span></div>
+                <span class="opt-sub">Standard &middot; Fast &amp; Strong</span>
+                <span class="opt-desc">0.08&ndash;0.20mm layers, 0.42mm line width. Best for statues &gt;60mm and functional parts.</span>
+                <span id="noz-badge-0.4" class="rec-tag green hidden">RECOMMENDED</span>
+              </label>
+
+              <label id="noz-card-0.2" class="opt-card" onclick="selectNozzle('0.2')">
+                <input type="radio" name="nozzle" value="0.2">
+                <div class="opt-top"><span class="opt-name">0.2mm Nozzle</span><span class="opt-check"></span></div>
+                <span class="opt-sub">Ultra-Fine &middot; 2 mm&sup3;/s Flow</span>
+                <span class="opt-desc">0.06&ndash;0.12mm layers, 0.22mm line width. Razor-sharp faces, fingers &amp; tiny accessories.</span>
+                <span id="noz-badge-0.2" class="rec-tag hidden">RECOMMENDED</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <div class="section-title"><span class="step-num">03</span>Filament Material</div>
+              <span id="filament-live-badge" class="section-badge">PLA Basic &middot; 210&deg;C / 65&deg;C</span>
+            </div>
+            <div class="cards-2">
+              <label id="fil-card-pla_basic" class="opt-card active" onclick="selectFilament('pla_basic')">
+                <input type="radio" name="filament" value="pla_basic" checked>
+                <div class="opt-top"><span class="opt-name">PLA Basic / Matte</span><span class="opt-check"></span></div>
+                <span class="opt-sub">Bambu PLA Basic @BBL A1</span>
+                <span class="opt-desc">Clean matte/satin finish, 210&deg;C detail temp to reduce stringing, 65&deg;C PEI bed.</span>
+              </label>
+
+              <label id="fil-card-pla_silk" class="opt-card" onclick="selectFilament('pla_silk')">
+                <input type="radio" name="filament" value="pla_silk">
+                <div class="opt-top"><span class="opt-name">PLA Silk / Silk+</span><span class="opt-check"></span></div>
+                <span class="opt-sub">Mirror-Gloss Metallic</span>
+                <span class="opt-desc">Uniform shiny outer wall capped at 40&ndash;45 mm/s, 2000 accel, 8 mm&sup3;/s max flow.</span>
+              </label>
+            </div>
+
+            <div class="tune-bar">
+              <div class="tune-group">
+                <label class="tune-label" for="nozzle-temp-input">Nozzle (&deg;C)</label>
+                <input type="number" id="nozzle-temp-input" value="210" min="185" max="260" oninput="updateFilamentBadge()" class="num-input">
+              </div>
+              <div class="tune-group">
+                <label class="tune-label" for="bed-temp-input">Bed (&deg;C)</label>
+                <input type="number" id="bed-temp-input" value="65" min="35" max="90" oninput="updateFilamentBadge()" class="num-input">
+              </div>
+              <div class="tune-group" style="margin-left:auto;">
+                <span class="tune-label">Color</span>
+                <div class="swatches">
+                  <button type="button" class="swatch" onclick="setFilamentColor('#D4AF37')" title="Silk Gold" style="background:linear-gradient(135deg,#f6e27a,#d4af37,#aa7c11);"></button>
+                  <button type="button" class="swatch" onclick="setFilamentColor('#FFD700')" title="Bright Gold" style="background:#ffd700;"></button>
+                  <button type="button" class="swatch" onclick="setFilamentColor('#000000')" title="Black" style="background:#0a0a0a;"></button>
+                  <button type="button" class="swatch" onclick="setFilamentColor('#FFFFFF')" title="White" style="background:#ffffff;"></button>
+                  <button type="button" class="swatch" onclick="setFilamentColor('#B87333')" title="Copper" style="background:#b87333;"></button>
+                  <button type="button" class="swatch" onclick="setFilamentColor('#C0C0C0')" title="Silver" style="background:#c0c0c0;"></button>
+                  <input type="color" id="filament-color-input" value="#000000" oninput="updateFilamentBadge()" title="Custom color" class="color-picker">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <div class="section-title"><span class="step-num">04</span>Dimensions &amp; Scale</div>
+              <span id="active-scale-badge" class="section-badge">100% Scale</span>
+            </div>
+            <div class="scale-presets">
+              <button type="button" onclick="setScale(1.0)" class="btn-chip">100%</button>
+              <button type="button" onclick="setScale(0.8)" class="btn-chip">80%</button>
+              <button type="button" onclick="setScale(0.6)" class="btn-chip">60%</button>
+              <button type="button" onclick="setScale(0.5)" class="btn-chip">50%</button>
+              <button type="button" onclick="fitBed()" class="btn-chip accent">Fit Bed (220mm)</button>
+            </div>
+            <div class="height-row">
+              <div class="height-wrap">
+                <input type="number" id="height-input" step="1.0" class="input" placeholder="Target height">
+                <span class="height-unit">mm height</span>
+              </div>
+              <button type="button" onclick="applyHeight()" class="btn-set">Set</button>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <div class="section-title"><span class="step-num">05</span>Supports &amp; Surface Finish</div>
+            </div>
+            <div class="cards-2">
+              <div>
+                <label class="select-label" for="support-mode-select">Support Strategy</label>
+                <select id="support-mode-select" onchange="scheduleEvaluate()" class="select">
+                  <option value="auto" selected>Auto Smart Support (Recommended)</option>
+                  <option value="tree_slim">Tree Slim (Delicate / Easy Release)</option>
+                  <option value="tree_hybrid">Tree Hybrid (Heavy Overhangs)</option>
+                  <option value="none">Off (Self-Supporting Only)</option>
+                </select>
+                <p class="field-note" id="support-reason-text">Small overhangs are always preserved.</p>
+              </div>
+              <div>
+                <label class="select-label" for="ironing-mode-select">Top-Surface Ironing</label>
+                <select id="ironing-mode-select" onchange="scheduleEvaluate()" class="select">
+                  <option value="top" selected>All Top Surfaces (Pedestals &amp; Steps)</option>
+                  <option value="topmost">Topmost Surface Only (Faster)</option>
+                  <option value="no ironing">Off (No Ironing)</option>
+                </select>
+                <p class="field-note">Smooths flat horizontal tops (30 mm/s, 15&ndash;20% flow).</p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <aside class="inspector-col">
+
+          <div class="panel">
+            <div class="panel-title">
+              <span>Geometry Telemetry</span>
+              <span class="mono" style="color:var(--text-secondary);">256&times;256&times;256</span>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-box"><div class="stat-label">Detail Score</div><div class="stat-val" id="chip-detail">-</div></div>
+              <div class="stat-box"><div class="stat-label">Overhang &gt;45&deg;</div><div class="stat-val" id="chip-overhang">-</div></div>
+              <div class="stat-box"><div class="stat-label">Stability H/B</div><div class="stat-val" id="chip-stability">-</div></div>
+              <div class="stat-box"><div class="stat-label">Est Print Time</div><div class="stat-val" id="chip-time">-</div></div>
+              <div class="stat-box" style="grid-column:span 2;display:flex;align-items:center;justify-content:space-between;">
+                <span class="stat-label">Auto Brim Protection</span>
+                <span class="stat-val" style="margin-top:0;font-size:13px;" id="chip-brim">-</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">
+              <span>Active A1 Profile</span>
+              <span class="mono" style="color:#6ee7b7;">READY</span>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row"><span class="kv-k">Preset</span><span class="kv-v" id="kv-preset">-</span></div>
+              <div class="kv-row"><span class="kv-k">Layer / Nozzle</span><span class="kv-v" id="kv-layer">-</span></div>
+              <div class="kv-row"><span class="kv-k">Outer Speed / Walls</span><span class="kv-v" id="kv-speed">-</span></div>
+              <div class="kv-row"><span class="kv-k">Temps / Flow</span><span class="kv-v" id="kv-temps">-</span></div>
+              <div class="kv-row"><span class="kv-k">Support</span><span class="kv-v" id="kv-support">-</span></div>
+              <div class="kv-row"><span class="kv-k">Ironing</span><span class="kv-v warn" id="kv-ironing">-</span></div>
+              <div class="kv-row"><span class="kv-k">Brim</span><span class="kv-v" id="kv-brim">-</span></div>
+              <div class="kv-row"><span class="kv-k">Infill</span><span class="kv-v" id="kv-infill">-</span></div>
+            </div>
+            <div class="protections">
+              <span class="prot-tag">Thin Walls ON</span>
+              <span class="prot-tag">Avoid Crossing ON</span>
+              <span class="prot-tag">Slope Z-Hop</span>
+              <span class="prot-tag">Small Overhangs ON</span>
+            </div>
+          </div>
+
+          <div class="cta-panel">
+            <button type="button" id="download-btn" onclick="downloadOptimized3MF()" class="btn-primary btn-download">
+              Generate &amp; Download 3MF
+            </button>
+            <p class="cta-note">
+              Exports a native Bambu Studio &amp; OrcaSlicer project package with full A1 configuration.
+            </p>
+          </div>
+
+        </aside>
+
+      </div>
     </div>
 
   </main>
 
-  <!-- Footer -->
-  <footer class="border-t border-teal-500/20 bg-slate-950/80 py-4 text-center text-xs text-slate-400">
-    <div class="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-      <p>&copy; 2026 Blogo 3D Studio &bull; Bambu Lab A1 Precision Slicing Engine</p>
-      <div class="flex items-center space-x-4">
-        <span>Arachne Wall Gen</span>
-        <span>&bull;</span>
-        <span>Tree Slim Support</span>
-        <span>&bull;</span>
-        <span>Scarf Seam Active</span>
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>&copy; 2026 Blogo 3D Studio &middot; Bambu Lab A1 Native Engine</span>
+      <div class="footer-tags">
+        <span>Arachne</span>
+        <span>Tree Slim / Hybrid</span>
+        <span>Scarf Seam</span>
+        <span>Ironing</span>
       </div>
     </div>
   </footer>
@@ -2086,7 +2645,7 @@ def index():
   <script>
     let currentTmpPath = "";
     let originalFilename = "";
-    let baseWidth = 0, baseDepth = 0, baseHeight = 0;
+    let baseWidth = 0, baseDepth = 0, baseHeight = 0, baseFaces = 0;
     let currentScale = 1.0;
     let currentNozzle = "0.4";
     let evalTimer = null;
@@ -2102,7 +2661,7 @@ def index():
             if (parsed.detail) msg = parsed.detail;
           } catch (_) {
             if (res.status === 502 || res.status === 503 || res.status === 504) {
-              msg = "Server is waking up or busy (HTTP " + res.status + "). Please wait 15 seconds and retry.";
+              msg = "Server is waking up (HTTP " + res.status + "). Please wait 15 seconds and retry.";
             } else {
               msg = text.slice(0, 160);
             }
@@ -2160,7 +2719,6 @@ def index():
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: u, password: p })
         });
-
         if (res.ok) {
           const data = await res.json();
           showApp(data.username);
@@ -2178,9 +2736,7 @@ def index():
     }
 
     async function handleLogout() {
-      try {
-        await fetch('/api/logout', { method: 'POST' });
-      } catch (e) {}
+      try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
       showLogin();
     }
 
@@ -2190,25 +2746,21 @@ def index():
     const fileInput = document.getElementById('file-input');
 
     dropZone.addEventListener('click', () => fileInput.click());
-    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-teal-400', 'bg-slate-900/80'); });
-    dropZone.addEventListener('dragleave', () => { dropZone.classList.remove('border-teal-400', 'bg-slate-900/80'); });
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag'); });
+    dropZone.addEventListener('dragleave', () => { dropZone.classList.remove('drag'); });
     dropZone.addEventListener('drop', (e) => {
       e.preventDefault();
-      dropZone.classList.remove('border-teal-400', 'bg-slate-900/80');
-      if (e.dataTransfer.files.length > 0) {
-        uploadFile(e.dataTransfer.files[0]);
-      }
+      dropZone.classList.remove('drag');
+      if (e.dataTransfer.files.length > 0) uploadFile(e.dataTransfer.files[0]);
     });
 
     function handleFileSelect(event) {
-      if (event.target.files.length > 0) {
-        uploadFile(event.target.files[0]);
-      }
+      if (event.target.files.length > 0) uploadFile(event.target.files[0]);
     }
 
     function resetUpload() {
       document.getElementById('optimizer-panel').classList.add('hidden');
-      document.getElementById('drop-zone').classList.remove('hidden');
+      document.getElementById('upload-stage').classList.remove('hidden');
       document.getElementById('upload-loading').classList.add('hidden');
       document.getElementById('upload-prompt').classList.remove('hidden');
       fileInput.value = "";
@@ -2217,24 +2769,17 @@ def index():
     async function uploadFile(file) {
       document.getElementById('upload-prompt').classList.add('hidden');
       document.getElementById('upload-loading').classList.remove('hidden');
-      
+
       const formData = new FormData();
       formData.append('file', file);
 
       try {
-        const res = await fetch('/api/analyze', {
-          method: 'POST',
-          body: formData
-        });
-
+        const res = await fetch('/api/analyze', { method: 'POST', body: formData });
         if (res.status === 401) {
           showLogin();
           throw new Error("Session expired. Please log in again.");
         }
-
-        if (!res.ok) {
-          throw new Error(await extractErrorMessage(res, 'Analysis failed'));
-        }
+        if (!res.ok) throw new Error(await extractErrorMessage(res, 'Analysis failed'));
 
         const data = await res.json();
         currentTmpPath = data.tmp_path;
@@ -2242,6 +2787,7 @@ def index():
         baseWidth = data.width;
         baseDepth = data.depth;
         baseHeight = data.height;
+        baseFaces = data.faces || 0;
         currentScale = 1.0;
         currentNozzle = "0.4";
         userEditedTemp = false;
@@ -2250,17 +2796,15 @@ def index():
 
         document.getElementById('filename-display').innerText = originalFilename;
         document.getElementById('badge-filetype').innerText = originalFilename.split('.').pop().toUpperCase();
+        document.getElementById('faces-display').innerText = `${Number(baseFaces).toLocaleString()} faces`;
         document.getElementById('height-input').value = baseHeight.toFixed(1);
 
         updateDimsUI();
-        if (data.printability) {
-          renderPrintability(data.printability, null);
-        }
+        if (data.printability) renderPrintability(data.printability, null);
         scheduleEvaluate(true);
 
-        document.getElementById('drop-zone').classList.add('hidden');
+        document.getElementById('upload-stage').classList.add('hidden');
         document.getElementById('optimizer-panel').classList.remove('hidden');
-
       } catch (err) {
         alert('Error: ' + err.message);
         document.getElementById('upload-loading').classList.add('hidden');
@@ -2308,9 +2852,8 @@ def index():
       const w = (baseWidth * currentScale).toFixed(1);
       const d = (baseDepth * currentScale).toFixed(1);
       const h = (baseHeight * currentScale).toFixed(1);
-
       document.getElementById('active-scale-badge').innerText = `${(currentScale * 100).toFixed(0)}% Scale`;
-      document.getElementById('dims-display').innerText = `Active Dimensions: Width: ${w} mm | Depth: ${d} mm | Height: ${h} mm`;
+      document.getElementById('dims-display').innerText = `W ${w} × D ${d} × H ${h} mm`;
     }
 
     function syncSmartTemps() {
@@ -2334,24 +2877,16 @@ def index():
       const radio = document.querySelector(`input[name="nozzle"][value="${currentNozzle}"]`);
       if (radio) radio.checked = true;
 
-      const c04 = document.getElementById('noz-card-0.4');
-      const c02 = document.getElementById('noz-card-0.2');
-      const badge = document.getElementById('nozzle-live-badge');
+      document.getElementById('noz-card-0.4').classList.toggle('active', currentNozzle === '0.4');
+      document.getElementById('noz-card-0.2').classList.toggle('active', currentNozzle === '0.2');
 
+      const badge = document.getElementById('nozzle-live-badge');
       if (currentNozzle === '0.2') {
-        c02.classList.remove('border-slate-200', 'bg-white');
-        c02.classList.add('border-indigo-500', 'bg-indigo-50/60');
-        c04.classList.remove('border-teal-500', 'bg-teal-50/40');
-        c04.classList.add('border-slate-200', 'bg-white');
-        badge.className = "text-[11px] font-bold text-indigo-800 bg-indigo-100 border border-indigo-300 px-2.5 py-0.5 rounded-full";
-        badge.innerText = "🔬 0.2mm Nozzle Active (Ultra-Fine • 2 mm³/s)";
+        badge.className = "section-badge blue";
+        badge.innerText = "0.2mm Ultra-Fine · 2 mm³/s";
       } else {
-        c04.classList.remove('border-slate-200', 'bg-white');
-        c04.classList.add('border-teal-500', 'bg-teal-50/40');
-        c02.classList.remove('border-indigo-500', 'bg-indigo-50/60');
-        c02.classList.add('border-slate-200', 'bg-white');
-        badge.className = "text-[11px] font-bold text-teal-800 bg-teal-100 border border-teal-200 px-2.5 py-0.5 rounded-full";
-        badge.innerText = "0.4mm Nozzle Active (Standard A1)";
+        badge.className = "section-badge";
+        badge.innerText = "0.4mm Standard A1";
       }
       syncSmartTemps();
       if (!skipEval) scheduleEvaluate(true);
@@ -2362,14 +2897,7 @@ def index():
       if (radio) radio.checked = true;
       ['crystal', 'mechanical', 'standard'].forEach((m) => {
         const card = document.getElementById('mode-card-' + m);
-        if (!card) return;
-        if (m === selected) {
-          card.classList.remove('border-slate-200', 'bg-white');
-          card.classList.add('border-teal-500', 'bg-teal-50/40');
-        } else {
-          card.classList.remove('border-teal-500', 'bg-teal-50/40');
-          card.classList.add('border-slate-200', 'bg-white');
-        }
+        if (card) card.classList.toggle('active', m === selected);
       });
       syncSmartTemps();
       scheduleEvaluate(true);
@@ -2378,24 +2906,10 @@ def index():
     function selectFilament(fil) {
       const radio = document.querySelector(`input[name="filament"][value="${fil}"]`);
       if (radio) radio.checked = true;
-      const basicCard = document.getElementById('fil-card-pla_basic');
-      const silkCard = document.getElementById('fil-card-pla_silk');
-      const colorInput = document.getElementById('filament-color-input');
       userEditedTemp = false;
-
-      if (fil === 'pla_silk') {
-        silkCard.classList.remove('border-slate-200', 'bg-white');
-        silkCard.classList.add('border-amber-500', 'bg-amber-50/60');
-        basicCard.classList.remove('border-teal-500', 'bg-teal-50/40');
-        basicCard.classList.add('border-slate-200', 'bg-white');
-        colorInput.value = '#D4AF37';
-      } else {
-        basicCard.classList.remove('border-slate-200', 'bg-white');
-        basicCard.classList.add('border-teal-500', 'bg-teal-50/40');
-        silkCard.classList.remove('border-amber-500', 'bg-amber-50/60');
-        silkCard.classList.add('border-slate-200', 'bg-white');
-        colorInput.value = '#000000';
-      }
+      document.getElementById('fil-card-pla_basic').classList.toggle('active', fil === 'pla_basic');
+      document.getElementById('fil-card-pla_silk').classList.toggle('active', fil === 'pla_silk');
+      document.getElementById('filament-color-input').value = (fil === 'pla_silk') ? '#D4AF37' : '#000000';
       syncSmartTemps();
       scheduleEvaluate(true);
     }
@@ -2413,11 +2927,11 @@ def index():
       const flowTxt = (currentNozzle === '0.2') ? '2' : (fil === 'pla_silk' ? '8' : '21');
       const badge = document.getElementById('filament-live-badge');
       if (fil === 'pla_silk') {
-        badge.className = "text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full";
-        badge.innerHTML = `✨ PLA Silk+ (1.75mm) &bull; ${nt}°C Nozzle &bull; ${bt}°C Bed &bull; Gloss &bull; ${flowTxt} mm³/s Flow`;
+        badge.className = "section-badge amber";
+        badge.innerText = `PLA Silk+ · ${nt}°C / ${bt}°C · ${flowTxt} mm³/s`;
       } else {
-        badge.className = "text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full";
-        badge.innerHTML = `PLA Basic (1.75mm) &bull; ${nt}°C Nozzle &bull; ${bt}°C Bed &bull; ${flowTxt} mm³/s Flow`;
+        badge.className = "section-badge";
+        badge.innerText = `PLA Basic · ${nt}°C / ${bt}°C · ${flowTxt} mm³/s`;
       }
     }
 
@@ -2461,33 +2975,28 @@ def index():
     function renderPrintability(p, summary) {
       if (!p) return;
 
-      // Update cost & time display
       document.getElementById('cost-display').innerText =
-        `📊 Est Material: ~${p.est_weight_g}g | Est PLA Cost: ~₹${Math.round(p.est_cost_rs)} | Est Time: ~${p.est_time_str}`;
+        `Est ~${p.est_weight_g}g · ~₹${Math.round(p.est_cost_rs)} · ~${p.est_time_str}`;
 
-      // Update health chips
       document.getElementById('chip-detail').innerText = `${p.detail_score}/100`;
       document.getElementById('chip-overhang').innerText = p.has_overhang_data ? `${p.overhang_pct_45}%` : 'Auto';
       document.getElementById('chip-stability').innerText = `${p.slenderness_ratio}×`;
       document.getElementById('chip-time').innerText = `~${p.est_time_str}`;
-      document.getElementById('chip-brim').innerText = p.needs_brim ? `${p.brim_width}mm ON` : 'Auto';
+      document.getElementById('chip-brim').innerText = p.needs_brim ? `${p.brim_width}mm Outer` : 'Auto';
 
-      // Recommended badges on Nozzle cards
       const b04 = document.getElementById('noz-badge-0.4');
       const b02 = document.getElementById('noz-badge-0.2');
       if (p.recommended_nozzle === '0.2') {
         b02.classList.remove('hidden');
-        b02.innerText = p.nozzle_recommendation_level === 'strongly_recommended' ? 'RECOMMENDED' : 'OPTIONAL UPGRADE';
-        b02.className = p.nozzle_recommendation_level === 'strongly_recommended'
-          ? 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white'
-          : 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-500 text-white';
+        const strong = p.nozzle_recommendation_level === 'strongly_recommended';
+        b02.innerText = strong ? 'RECOMMENDED' : 'OPTIONAL UPGRADE';
+        b02.className = strong ? 'rec-tag' : 'rec-tag blue';
         b04.classList.add('hidden');
       } else {
         b04.classList.remove('hidden');
         b02.classList.add('hidden');
       }
 
-      // Main Recommendation Banner
       const banner = document.getElementById('recommendation-banner');
       const icon = document.getElementById('rec-icon');
       const title = document.getElementById('rec-title');
@@ -2496,47 +3005,49 @@ def index():
       actions.innerHTML = '';
       banner.classList.remove('hidden');
 
+      const svgWarn = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+      const svgOk = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      const svgInfo = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
+      const svgErr = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+
       if (!p.fits_bed) {
-        banner.className = 'rounded-2xl p-4 border-2 border-rose-400 bg-rose-50 text-rose-900 transition-all';
-        icon.innerText = '🚨';
-        title.innerText = 'Model Exceeds Bambu Lab A1 Bed Limit (256×256×256 mm)';
+        banner.className = 'rec-banner red';
+        icon.innerHTML = svgErr;
+        title.innerText = 'Exceeds Bambu Lab A1 Bed Limit (256 × 256 × 256 mm)';
         msg.innerText = p.bed_warning;
-        actions.innerHTML = `<button type="button" onclick="fitBed()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow">Fit Max Bed (220mm)</button>`;
+        actions.innerHTML = `<button type="button" onclick="fitBed()" class="btn-rec btn-rec-red">Fit Max Bed (220mm)</button>`;
       } else if (p.recommended_nozzle === '0.2' && currentNozzle === '0.4') {
         const strong = p.nozzle_recommendation_level === 'strongly_recommended';
-        banner.className = strong
-          ? 'rounded-2xl p-4 border-2 border-amber-400 bg-amber-50 text-amber-950 transition-all'
-          : 'rounded-2xl p-4 border-2 border-indigo-300 bg-indigo-50 text-indigo-950 transition-all';
-        icon.innerText = strong ? '🔬' : '💡';
+        banner.className = strong ? 'rec-banner amber' : 'rec-banner blue';
+        icon.innerHTML = strong ? svgWarn : svgInfo;
         title.innerText = strong
-          ? 'Recommended: Switch to 0.2mm Nozzle for Best Detail!'
-          : 'Optional Tip: 0.2mm Nozzle Available for Extra Sharpness';
+          ? '0.2mm Nozzle Recommended for Best Detail'
+          : 'Optional Upgrade: 0.2mm Nozzle Available';
         let extra = '';
         if (p.suggested_height_for_04 && p.suggested_height_for_04 > p.height + 5) {
-          extra = ` Keeping 0.4mm nozzle? Scaling height up to ≥${Math.round(p.suggested_height_for_04)} mm makes thin features much stronger.`;
+          extra = ` Staying on 0.4mm? Scale height to ≥${Math.round(p.suggested_height_for_04)} mm for stronger thin features.`;
         }
         msg.innerText = p.nozzle_reason + extra;
-        let btns = `<button type="button" onclick="selectNozzle('0.2')" class="px-3.5 py-2 rounded-xl ${strong ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-extrabold shadow transition">Use 0.2mm Nozzle</button>`;
+        let btns = `<button type="button" onclick="selectNozzle('0.2')" class="btn-rec ${strong ? 'btn-rec-amber' : 'btn-rec-blue'}">Use 0.2mm Nozzle</button>`;
         if (strong && p.suggested_height_for_04 && p.suggested_height_for_04 > p.height + 5) {
-          btns += `<button type="button" onclick="applySuggestedHeight(${Math.round(p.suggested_height_for_04)})" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-amber-400 text-amber-900 text-xs font-extrabold transition">Scale to ${Math.round(p.suggested_height_for_04)}mm (0.4mm)</button>`;
+          btns += `<button type="button" onclick="applySuggestedHeight(${Math.round(p.suggested_height_for_04)})" class="btn-rec btn-rec-outline">Scale to ${Math.round(p.suggested_height_for_04)}mm (0.4mm)</button>`;
         }
         actions.innerHTML = btns;
       } else if (currentNozzle === '0.2') {
-        banner.className = 'rounded-2xl p-4 border-2 border-emerald-400 bg-emerald-50 text-emerald-950 transition-all';
-        icon.innerText = '✅';
-        title.innerText = '0.2mm Ultra-Fine Nozzle Active (Official Bambu Lab A1 Profile)';
-        msg.innerText = `Using 0.22mm line width, ${p.est_layer_height}mm layer height, 2 mm³/s flow, thin walls ON, and gentle cooling slowdown. Expect ~${p.est_time_str} print time for razor-sharp facial/hand details.`;
+        banner.className = 'rec-banner green';
+        icon.innerHTML = svgOk;
+        title.innerText = '0.2mm Ultra-Fine Nozzle Active';
+        msg.innerText = `Official Bambu Lab A1 0.2mm profile: 0.22mm line width, ${p.est_layer_height}mm layers, 2 mm³/s flow, thin walls ON (~${p.est_time_str}).`;
         if (p.recommended_nozzle === '0.4') {
-          actions.innerHTML = `<button type="button" onclick="selectNozzle('0.4')" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-emerald-500 text-emerald-900 text-xs font-extrabold transition">Switch to Faster 0.4mm</button>`;
+          actions.innerHTML = `<button type="button" onclick="selectNozzle('0.4')" class="btn-rec btn-rec-outline">Switch to Faster 0.4mm</button>`;
         }
       } else {
-        banner.className = 'rounded-2xl p-4 border-2 border-emerald-300 bg-emerald-50/70 text-emerald-950 transition-all';
-        icon.innerText = '✅';
-        title.innerText = '0.4mm Nozzle is Great for This Size';
+        banner.className = 'rec-banner green';
+        icon.innerHTML = svgOk;
+        title.innerText = '0.4mm Nozzle Optimal for This Size';
         msg.innerText = p.nozzle_reason;
       }
 
-      // Dynamic Warnings list (exclude duplicate main nozzle banner when already shown)
       const wbox = document.getElementById('warnings-box');
       const filtered = (p.warnings || []).filter(w =>
         !w.title.includes('0.2mm Nozzle Recommended') &&
@@ -2546,41 +3057,43 @@ def index():
       );
       if (filtered.length > 0) {
         wbox.classList.remove('hidden');
-        wbox.innerHTML = filtered.map(w => {
-          const cls = w.level === 'warn'
-            ? 'bg-amber-50 border-amber-200 text-amber-900'
-            : 'bg-sky-50 border-sky-200 text-sky-900';
-          const emo = w.level === 'warn' ? '⚠️' : 'ℹ️';
-          return `<div class="rounded-xl border px-3 py-2 text-[11px] font-medium ${cls}"><b>${emo} ${w.title}:</b> ${w.message}</div>`;
-        }).join('');
+        wbox.innerHTML = filtered.map(w =>
+          `<div class="warn-item ${w.level === 'warn' ? 'warn' : 'info'}"><strong>${w.title}:</strong> ${w.message}</div>`
+        ).join('');
       } else {
         wbox.classList.add('hidden');
         wbox.innerHTML = '';
       }
 
-      // Support reason text
       document.getElementById('support-reason-text').innerText = p.support_reason;
 
-      // Active Calibration Summary
       if (summary) {
-        document.getElementById('live-summary-line1').innerText =
-          `${summary.preset_name} • ${summary.layer_height}mm • ${summary.outer_wall_speed}mm/s outer • ${summary.wall_loops} walls • ${summary.nozzle_temp}°C/${summary.bed_temp}°C`;
-        const supTxt = summary.enable_support
-          ? `${summary.support_style} (Z=${summary.top_z_distance}mm, XY=${summary.xy_distance}mm)`
-          : 'Disabled (self-supporting)';
-        document.getElementById('live-summary-line2').innerText =
-          `Support: ${supTxt} • Brim: ${summary.brim_type === 'outer_only' ? summary.brim_width + 'mm outer' : 'auto'} • Flow: ${summary.max_volumetric_speed} mm³/s`;
-        const ironTxt = summary.ironing_type && summary.ironing_type !== 'no ironing'
-          ? `${summary.ironing_type} (${summary.ironing_flow} flow, ${summary.ironing_spacing}mm spacing)`
+        document.getElementById('kv-preset').innerText = summary.preset_name;
+        document.getElementById('kv-layer').innerText = `${summary.layer_height}mm · ${summary.nozzle}mm nozzle`;
+        document.getElementById('kv-speed').innerText = `${summary.outer_wall_speed} mm/s · ${summary.wall_loops} walls`;
+        document.getElementById('kv-temps').innerText = `${summary.nozzle_temp}°C / ${summary.bed_temp}°C · ${summary.max_volumetric_speed} mm³/s`;
+        document.getElementById('kv-support').innerText = summary.enable_support
+          ? `${summary.support_style} (Z ${summary.top_z_distance} / XY ${summary.xy_distance})`
           : 'Off';
-        document.getElementById('live-summary-line-iron').innerText = `Ironing: ${ironTxt}`;
+        const ironEl = document.getElementById('kv-ironing');
+        if (summary.ironing_type && summary.ironing_type !== 'no ironing') {
+          ironEl.innerText = `${summary.ironing_type} (${summary.ironing_flow}, ${summary.ironing_spacing}mm)`;
+          ironEl.className = 'kv-v ok';
+        } else {
+          ironEl.innerText = 'Off';
+          ironEl.className = 'kv-v';
+        }
+        document.getElementById('kv-brim').innerText = summary.brim_type === 'outer_only'
+          ? `${summary.brim_width}mm outer`
+          : 'auto_brim';
+        document.getElementById('kv-infill').innerText = summary.infill;
       }
     }
 
     async function downloadOptimized3MF() {
       const btn = document.getElementById('download-btn');
       btn.disabled = true;
-      btn.innerText = "⏳ Packaging Official Bambu A1 3MF...";
+      btn.innerText = "Packaging Bambu Lab A1 3MF...";
 
       const mode = document.querySelector('input[name="mode"]:checked').value;
       const filament = document.querySelector('input[name="filament"]:checked').value;
@@ -2609,15 +3122,13 @@ def index():
           showLogin();
           throw new Error("Session expired. Please log in again.");
         }
-        if (!res.ok) {
-          throw new Error(await extractErrorMessage(res, 'Download failed'));
-        }
+        if (!res.ok) throw new Error(await extractErrorMessage(res, 'Download failed'));
 
         const blob = await res.blob();
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        const scaleStr = Math.abs(currentScale - 1.0) > 1e-4 ? `_${Math.round(currentScale*100)}pct` : '';
+        const scaleStr = Math.abs(currentScale - 1.0) > 1e-4 ? `_${Math.round(currentScale * 100)}pct` : '';
         const nozTag = currentNozzle === '0.2' ? '_0.2mm' : '';
         const filTag = filament === 'pla_silk' ? '_PLASilk' : '';
         const ironTag = ironingMode !== 'no ironing' ? '_Ironed' : '';
@@ -2631,13 +3142,12 @@ def index():
         alert('Error: ' + err.message);
       } finally {
         btn.disabled = false;
-        btn.innerText = "🚀 Generate & Download 1-Click Bambu 3MF";
+        btn.innerText = "Generate & Download 3MF";
       }
     }
   </script>
 </body>
-</html>
-    """
+</html>"""
 
 
 if __name__ == "__main__":
